@@ -2,6 +2,7 @@
 import hashlib
 import json
 import sqlite3
+import uuid
 from contextlib import closing
 
 
@@ -129,3 +130,41 @@ class CaptureArchive:
                 result = db.execute('DELETE FROM capture WHERE id=?', (key,))
             if not result.rowcount:
                 raise ValueError('Capture not found.')
+
+    def merge(self, keys, label):
+        if not isinstance(keys, list) or not 2 <= len(keys) <= 8 or len(set(keys)) != len(keys):
+            raise ValueError('Choose two to eight distinct recordings.')
+        if not isinstance(label, str) or not 0 < len(label.strip()) <= 160:
+            raise ValueError('Enter a capture name of up to 160 characters.')
+        entries = []
+        for key in keys:
+            entry = self.recording(key) if len(key) == 32 else self.get(key)
+            if entry is None or not entry['events']:
+                raise ValueError('A selected recording is empty or unavailable.')
+            entries.append(entry)
+        anchors = {event['watch_guid'] for entry in entries for event in entry['events']
+                   if event.get('watch_guid')}
+        if len(anchors) > 1:
+            raise ValueError('Choose recordings of the same watched character.')
+        entries.sort(key=lambda entry: min(event['utc_ms'] for event in entry['events']))
+        partial = any(entry['partial'] for entry in entries)
+        events = {}
+        previous_end = None
+        for entry in entries:
+            start = min(event['utc_ms'] for event in entry['events'])
+            end = max(event['utc_ms'] for event in entry['events'])
+            partial |= previous_end is not None and start > previous_end + 2000
+            previous_end = max(previous_end or end, end)
+            for event in entry['events']:
+                identity = (event['utc_ms'], event.get('seq'),
+                            json.dumps(event, sort_keys=True, separators=(',', ':')))
+                events.setdefault(identity, event)
+        ordered = sorted(events.values(), key=lambda event: (event['utc_ms'], event.get('seq') or 0))
+        key = uuid.uuid4().hex
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT INTO recording(id,started,label,partial,state) VALUES(?,?,?,?,'saved')",
+                       (key, entries[0]['time'], label.strip(), partial))
+            db.executemany('INSERT INTO recording_event VALUES(?,?,?)',
+                           ((key, seq, json.dumps(event, separators=(',', ':')))
+                            for seq, event in enumerate(ordered, 1)))
+        return key

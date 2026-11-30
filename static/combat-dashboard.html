@@ -49,9 +49,19 @@
 <aside class="widget party-widget" data-panel="party" aria-labelledby="roster-title"><div class="widget-header" draggable="true"><h2 id="roster-title">Party activity</h2></div><small>Selected character and observed members</small><ul class="roster-list" id="party-roster"></ul></aside>
 <article class="widget meters-widget" data-panel="meters"><div class="widget-header" draggable="true"><h2>Meters</h2></div><div class="meters" id="meter-panels"></div></article>
 <article class="widget capture-widget" data-panel="capture"><div class="widget-header" draggable="true"><h2>Captures</h2></div>
-<label>Capture<select id="saved-capture"><option value="">Choose a capture</option></select></label>
+<details id="capture-picker" class="capture-picker">
+<summary id="capture-picker-label">Choose a capture to view details or multiple to merge</summary>
+<div id="capture-options" class="capture-options" role="group" aria-label="Captures"></div>
+</details>
+<select id="saved-capture" hidden aria-label="Selected replay"><option value=""></option></select>
 <div class="archive-actions"><button type="button" id="save-capture" disabled>Save permanently</button><button type="button" id="rename-capture" disabled>Rename</button><button type="button" id="delete-capture" disabled>Delete</button></div>
 <small id="archive-status" role="status"></small>
+<div id="merge-captures" hidden>
+<label>Merged capture name <input id="merge-name" class="capture-name" maxlength="160"></label>
+<button type="button" id="merge-save">Save merged capture</button></div>
+<label id="replay-encounter-control" hidden>Boss encounter
+<select id="replay-encounter"><option value="">Whole capture</option></select></label>
+<small id="replay-activity"></small>
 <label>Replay position <output id="replay-time"></output><input id="replay-position" type="range" min="0" max="0" value="0" disabled></label>
 <ul id="replay-events"></ul></article>
 </div>

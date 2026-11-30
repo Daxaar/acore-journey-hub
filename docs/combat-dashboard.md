@@ -9,3 +9,17 @@ Set class_snapshot to the absolute path of an optional Bot Monitor snapshot to c
 Capture archives are stored in combat-dashboard.sqlite3 in the Hub installation. Back it up with SQLite's backup API. This file and the optional metadata are local data. Review moves from standalone preview explicitly; do not share a mutable archive or watch directory between Hub instances.
 
 Start a character, party or raid watch from the Dashboard. Pause display to keep the Hub recorder running without repainting the meters. Stop to replay the recording or use Save permanently to archive it. Captures can be partial if the producer drops a batch or if the Hub falls behind. Raid performance and completeness have not been benchmarked. Ability attribution uses packets visible to the watched player and can differ from totals reported by server hooks.
+
+
+### Boss encounter replay
+
+Generate optional combat-dashboard-assets/encounters.json by running prepare_combat_encounters.py with the realm's DBC directory, a tab-separated creature credit file, and the output path. The credit file contains encounter ID, NPC entry, and heroic NPC entry (zero if absent). Use a read-only world query:
+
+```sql
+SELECT e.entry, e.creditEntry, COALESCE(t.difficulty_entry_1, 0)
+FROM instance_encounters e
+LEFT JOIN creature_template t ON t.entry=e.creditEntry
+WHERE e.creditType=0;
+```
+
+Select a recorded boss to replay the estimated encounter window, including healing and damage involving adds during that window. Estimates use boss combat activity and deaths. Longer phases without observed activity, missing telemetry, and scripted encounters can affect detection.
