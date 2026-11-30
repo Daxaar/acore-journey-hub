@@ -166,3 +166,7 @@ The Forever Auction House tab browses archived WoW Forever EU PvE Alliance listi
 The optional hourly market worker archives Forever and Anniversary snapshots outside the installation. It can publish an item ID and copper-per-unit CSV for an AHBot Plus build with market-file support. Eligible Forever prices take precedence, and Anniversary fallback requires regional sales activity. The publisher can use history when Forever is stale. Items without an override retain formula pricing.
 
 For an existing collector, set JOURNEY_HUB_MARKET_DATA to its archive directory if it differs from the default, JOURNEY_HUB_MARKET_PRICE_DIR to its published-price directory and JOURNEY_HUB_MARKET_BOT_IDS to the comma-separated seller GUIDs for coverage reporting. Start the worker with its own installation-specific policy using market_worker.py --policy PATH. The policy defines mode, output, freshness_hours, optional pilot and bot_ids. The worker and Hub require their usual read-only game database access for local metrics. Keep policy, archives and credentials local.
+
+### Combat Dashboard
+
+Watch a character, party or raid and replay archived captures with the optional Combat Monitor module. See the [Combat Dashboard setup guide](docs/combat-dashboard.md).

@@ -46,3 +46,8 @@ bot-monitor/
 
 /static/faction-alliance.png
 /static/faction-horde.png
+
+# Combat Dashboard local state
+/combat-dashboard.json
+/combat-dashboard-assets/
+/combat-dashboard.sqlite3*

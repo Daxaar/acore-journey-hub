@@ -16,6 +16,7 @@ NAME='acore-journey-hub'
 VERSION='0.1.18'
 ARCHIVE_NAME='azerothcore-journey-hub-v'+VERSION
 SOURCE_FILES=(
+    'combat_dashboard.py','combat_monitor.py','capture_archive.py','capture_recorder.py','docs/combat-dashboard.md',
     'bot_monitor.py','prepare_faction_assets.py','prepare_live_world_maps.py','client_map_tiles.py',
     'docs/screenshots/watch.png','docs/screenshots/inventory.png','docs/screenshots/quest-log.png',
     'docs/screenshots/professions.png','docs/screenshots/auctions.png','docs/screenshots/sql.png',

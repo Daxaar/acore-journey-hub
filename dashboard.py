@@ -19,6 +19,8 @@ import hmac
 import os
 
 
+from combat_dashboard import CombatDashboard
+
 ROOT = Path(__file__).resolve().parent
 CLASSES = {1: 'Warrior', 2: 'Paladin', 3: 'Hunter', 4: 'Rogue', 5: 'Priest', 6: 'Death Knight',
            7: 'Shaman', 8: 'Mage', 9: 'Warlock', 11: 'Druid'}
@@ -283,6 +285,9 @@ ASSETS.update({
     '/faction-alliance.png': ('faction-alliance.png', 'image/png'),
     '/faction-horde.png': ('faction-horde.png', 'image/png'),
     '/armory-embed': ('armory.html', 'text/html; charset=utf-8'),
+    '/combat-dashboard': ('combat-dashboard.html', 'text/html; charset=utf-8'),
+    '/combat-dashboard.css': ('combat-dashboard.css', 'text/css; charset=utf-8'),
+    '/combat-dashboard.js': ('combat-dashboard.js', 'text/javascript; charset=utf-8'),
     '/live-world': ('live-world.html', 'text/html; charset=utf-8'),
     '/live-world.js': ('live-world.js', 'text/javascript; charset=utf-8'),
     '/live-world-map.js': ('live-world-map.js', 'text/javascript; charset=utf-8'),
@@ -355,6 +360,8 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
     client_maps = ClientMapTiles()
     journal = journal or JournalStore()
     combat_logs = CombatLogStore()
+    combat_dashboard = CombatDashboard(ROOT)
+    combat_dashboard_lock = threading.Lock()
     identity = ServerIdentity()
     token = secrets.token_urlsafe(32)
     class Handler(BaseHTTPRequestHandler):
@@ -415,6 +422,8 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 limit = MAX_REQUEST if path == '/api/journal' else MAX_NOTE_REQUEST if path == '/api/watch-notes' else 20000
                 if path == '/api/combat-logs':
                     limit = MAX_COMBAT_REQUEST
+                if path == '/api/combat-dashboard/captures':
+                    limit = 2 * 1024 * 1024
                 if not 0 < length <= limit or self.headers.get_content_type() != 'application/json':
                     raise ValueError(f'Send a JSON request no larger than {limit} bytes.')
                 self.connection.settimeout(10)
@@ -422,7 +431,14 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 if not isinstance(payload, dict):
                     raise ValueError('Expected a JSON object.')
                 path = urlsplit(self.path).path
-                if path == '/api/guild-tax/rate':
+                if path.startswith('/api/combat-dashboard/'):
+                    if not self.combat_local():
+                        self.json_response(403, {'error': 'Combat capture is available on the Hub host only.'})
+                        return
+                    with combat_dashboard_lock:
+                        result = combat_dashboard.write(path.removeprefix('/api/combat-dashboard/'), payload)
+                    self.json_response(200, result)
+                elif path == '/api/guild-tax/rate':
                     try:
                         count = save_rates(payload, current_guilds)
                     except PermissionError as exc:
@@ -524,11 +540,27 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
             except (OSError,sqlite3.Error):
                 self.json_response(503, {'ok': False, 'error': 'Local dashboard storage is unavailable.'})
 
+        def combat_local(self):
+            return (self.client_address[0] in ('127.0.0.1', '::1')
+                    and self.headers.get('Host') in (f'localhost:{port}', f'127.0.0.1:{port}'))
+
         def do_GET(self):
             if not self.allowed():
                 return
             path = urlsplit(self.path).path
-            if path.startswith('/watch-note-images/'):
+            if path.startswith('/api/combat-dashboard/'):
+                route = path.removeprefix('/api/combat-dashboard/')
+                if not self.combat_local():
+                    self.json_response(403, {'error': 'Combat Dashboard data is available on the Hub host only.'})
+                    return
+                try:
+                    self.json_response(200, combat_dashboard.read(route))
+                except LookupError as exc:
+                    self.json_response(404, {'error': str(exc)})
+                except (OSError, ValueError, sqlite3.Error):
+                    self.json_response(503, {'error': 'Combat Dashboard data is unavailable.'})
+            elif path.startswith('/watch-note-images/'):
+
                 try:
                     mime,data=cache.notes.image(path.removeprefix('/watch-note-images/'))
                     self.send(200,mime,data)

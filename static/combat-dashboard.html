@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combat Dashboard</title>
+<link rel="stylesheet" href="/combat-dashboard.css">
+<header><div class="muted">AzerothCore Journey Hub</div><h1>Combat Dashboard</h1><nav class="page-nav" aria-label="Pages">
+      <a class="page-switch" href="/">Dashboard</a>
+      <a class="page-switch" href="/armory">Armory</a>
+      <a class="page-switch" href="/gear-planner">Gear Planner</a>
+      <a class="page-switch" href="/inventory">Inventory</a>
+      <a class="page-switch" href="/quest-log">Quest log</a>
+      <a class="page-switch" href="/training">What’s Training</a>
+      <a class="page-switch" href="/professions">Professions</a>
+      <a class="page-switch" href="/auctions">Auction House</a>
+      <a class="page-switch" href="/forever-auctions">Forever Auction House</a>
+      <a class="page-switch" href="/journal">Journal</a>
+      <a class="page-switch" href="/sql">SQL explorer</a>
+      <a class="page-switch" href="/combat-log">Combat Log</a>
+      <a class="page-switch" href="/transactions">Transactions</a>
+      <a class="page-switch" href="/mailbox">Mailbox</a>
+      <a class="page-switch" href="/live-world">Live World</a>
+      <a class="page-switch" href="/guild-tax">Guild Tax</a>
+      <a class="page-switch" href="/market-preview">Market Preview</a>
+      <a class="page-switch" href="/combat-dashboard" aria-current="page">Combat Dashboard</a>
+      <a class="page-switch" href="/settings">Settings</a>
+    </nav></header>
+<main><p id="setup-note" hidden></p>
+<div class="controls">
+<label>Online character<select id="character"></select></label>
+<label>Watch scope<select id="scope"><option value="character">Character</option><option value="group">Party or raid</option></select></label>
+<label>Capture name <input class="capture-name" id="capture-name" maxlength="100" placeholder="Optional"></label>
+<button id="start" disabled>Start monitoring</button><button id="stop" disabled>Stop monitoring</button> <button type="button" id="pause-display" disabled aria-pressed="false">Pause display</button><small id="pause-note" role="status"></small>
+</div>
+<p id="status" role="status">Loading online characters…</p>
+<p id="replay-banner" hidden><strong id="replay-caption"></strong> <button type="button" id="clear-replay-target" hidden>Show all targets</button> <button type="button" id="exit-replay">Back to current capture</button></p>
+<div class="workspace-tools"><label>Panel layout <select id="layout-mode"><option value="row">Side by side</option><option value="stack">Stacked</option></select></label><button type="button" id="reset-layout">Reset panel layout</button></div>
+<div id="panel-drop-grid" class="panel-drop-grid" hidden>
+<div class="panel-top-drop" data-dock="top">Top</div>
+<div class="panel-top-drop" data-dock="left">Left</div>
+<div class="panel-top-drop" data-dock="centre">Centre</div>
+<div class="panel-top-drop" data-dock="right">Right</div>
+<div class="panel-top-drop" data-dock="bottom">Bottom</div>
+</div>
+<div class="combat-layout" id="combat-layout">
+<aside class="widget party-widget" data-panel="party" aria-labelledby="roster-title"><div class="widget-header" draggable="true"><h2 id="roster-title">Party activity</h2></div><small>Selected character and observed members</small><ul class="roster-list" id="party-roster"></ul></aside>
+<article class="widget meters-widget" data-panel="meters"><div class="widget-header" draggable="true"><h2>Meters</h2></div><div class="meters" id="meter-panels"></div></article>
+<article class="widget capture-widget" data-panel="capture"><div class="widget-header" draggable="true"><h2>Captures</h2></div>
+<label>Capture<select id="saved-capture"><option value="">Choose a capture</option></select></label>
+<div class="archive-actions"><button type="button" id="save-capture" disabled>Save permanently</button><button type="button" id="rename-capture" disabled>Rename</button><button type="button" id="delete-capture" disabled>Delete</button></div>
+<small id="archive-status" role="status"></small>
+<label>Replay position <output id="replay-time"></output><input id="replay-position" type="range" min="0" max="0" value="0" disabled></label>
+<ul id="replay-events"></ul></article>
+</div>
+<details><summary>Damage and healing timeline</summary><div class="chart" id="chart" role="img" aria-label="Damage and healing totals by second"></div><small>15 seconds ending at the last recorded damage or heal · Gold damage · Green effective healing</small></details>
+<details><summary>Combat details</summary><section><h2>Current capture</h2><div class="totals"><div>Damage observed<strong id="damage">0</strong></div><div>Effective healing<strong id="heal">0</strong></div><div>Kills<strong id="kills">0</strong></div><div>Character deaths<strong id="deaths">0</strong></div></div></section>
+<section><h2>Active casts</h2><p id="samples">Waiting for combat samples.</p></section>
+<section><h2>Recent events</h2><ul id="events"><li>No capture running.</li></ul></section>
+</details>
+<aside id="ability-hover" class="ability-hover" role="tooltip" hidden>
+<h2 id="ability-title">Abilities</h2><p id="ability-note" class="muted"></p><ol id="ability-list" class="ability-list"></ol>
+</aside></main>
+<script src="/combat-dashboard.js" defer></script>
+</html>

@@ -1,0 +1,79 @@
+"""Realm-local file transport for Combat Dashboard."""
+import json
+import os
+import tempfile
+import time
+from pathlib import Path
+
+
+class CombatMonitor:
+    def __init__(self, directory):
+        self.directory = Path(directory) if directory else None
+
+    def _path(self, name):
+        if self.directory is None or not self.directory.is_absolute():
+            raise ValueError("Combat monitoring is unavailable on this Hub.")
+        return self.directory / name
+
+    def _read(self, name):
+        try:
+            with self._path(name).open(encoding="utf-8") as source:
+                data = json.load(source)
+        except FileNotFoundError:
+            return {}
+        if not isinstance(data, dict) or data.get("schema_major") != 1:
+            raise ValueError("Unsupported combat telemetry format.")
+        return data
+
+    def _write(self, name, content):
+        path = self._path(name)
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="ascii", dir=path.parent, delete=False
+        ) as handle:
+            temporary = Path(handle.name)
+            try:
+                os.fchmod(handle.fileno(), 0o640)
+                handle.write(content)
+                handle.close()
+                os.replace(temporary, path)
+            finally:
+                temporary.unlink(missing_ok=True)
+
+    @staticmethod
+    def _now():
+        return time.time_ns() // 1_000_000
+
+    def online(self):
+        now = self._now()
+        self._write("roster.txt", f"{now + 10_000}\n")
+        roster = self._read("online.json")
+        if not roster or not 0 <= now - roster["utc_ms"] <= 5_000:
+            return {"ready": False, "characters": []}
+        return {"ready": True, "characters": roster["characters"]}
+
+    def control(self, payload):
+        if payload == {"action": "stop"}:
+            self._path("watch.txt").unlink(missing_ok=True)
+            return
+        if set(payload) != {"action", "guid", "scope"} or payload["action"] not in ("start", "renew"):
+            raise ValueError("Choose Start monitoring or Stop monitoring.")
+        guid, scope = payload["guid"], payload["scope"]
+        if type(guid) is not int or not 0 < guid <= 0xffffffff or scope not in ("character", "group"):
+            raise ValueError("Choose an online character and monitoring scope.")
+        if payload["action"] == "renew":
+            try:
+                fields = self._path("watch.txt").read_text(encoding="ascii").split()
+                matches = len(fields) == 3 and fields[0] == str(guid) and fields[2] == scope and int(fields[1]) > self._now()
+            except (FileNotFoundError, ValueError):
+                matches = False
+            if not matches:
+                raise ValueError("The monitoring lease has ended.")
+        else:
+            roster = self.online()
+            character = next((row for row in roster["characters"] if row["guid"] == guid), None)
+            if character is None or (scope == "group" and character["group"] not in ("party", "raid")):
+                raise ValueError("The chosen character or group is unavailable.")
+        self._write("watch.txt", f"{guid} {self._now() + 10_000} {scope}\n")
+
+    def latest(self):
+        return self._read("latest.json")
