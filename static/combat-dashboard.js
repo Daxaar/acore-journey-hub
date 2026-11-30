@@ -23,7 +23,7 @@ let lastCombatMs=0;
 const classColors={1:'#c79c6e',2:'#f58cba',3:'#abd473',4:'#fff569',5:'#ffffff',6:'#c41f3b',7:'#0070de',8:'#69ccf0',9:'#9482c9',11:'#ff7d0a'};
 let classes={};
 const threats=new Map();
-let replay=null, replayTarget=null;
+let replay=null, replayTarget=null, replayEvents=[], replayEncounters=[];
 const abilities={damage:new Map(),heal:new Map(),taken:new Map()};
 let drill=null;
 const drillRows=new WeakMap();
@@ -457,6 +457,47 @@ function isArchivedCopy(entry){
   return archived.some(row=>row.time===entry.time&&row.label===entry.label)||
     Boolean(matchingRecording(entry)?.permanent);
 }
+const captureSelection=new Set();
+function syncCapturePicker(){
+  const choices=[...byId('capture-options').querySelectorAll('input')];
+  const selected=choices.filter(choice=>captureSelection.has(choice.value));
+  choices.forEach(choice=>{choice.checked=captureSelection.has(choice.value);});
+  byId('capture-picker-label').textContent=selected.length===1?selected[0].dataset.label:
+    selected.length?selected.length+' captures selected':'Choose a capture to view details or multiple to merge';
+  byId('merge-captures').hidden=selected.length<2;
+  const hasBrowser=selected.some(choice=>choice.value.startsWith('browser:'));
+  byId('merge-save').disabled=hasBrowser;
+  return hasBrowser;
+}
+function renderCapturePicker(){
+  const menu=byId('capture-options');
+  menu.replaceChildren();
+  for(const option of byId('saved-capture').options){
+    if(!option.value)continue;
+    const label=document.createElement('div');label.className='capture-choice';
+    const box=document.createElement('input');box.type='checkbox';
+    box.value=option.value;box.dataset.label=option.textContent;
+    box.setAttribute('aria-label','Select for merge: '+option.textContent);
+    const text=document.createElement('button');text.type='button';text.className='capture-open';text.textContent=option.textContent;
+    text.onclick=()=>{
+      byId('saved-capture').value=option.value;
+      byId('saved-capture').onchange();
+      byId('capture-picker').open=false;
+      byId('capture-picker-label').focus();
+    };
+    box.onchange=()=>{
+      if(box.checked)captureSelection.add(box.value);else captureSelection.delete(box.value);
+      const multiple=captureSelection.size>1;
+      byId('saved-capture').value=captureSelection.size===1?[...captureSelection][0]:'';
+      byId('saved-capture').onchange(multiple);
+      byId('archive-status').textContent=multiple&&[...captureSelection].some(value=>value.startsWith('browser:'))?
+        'Save browser-only captures permanently before merging.':'';
+    };
+    label.append(box,text);menu.append(label);
+  }
+  if(!menu.children.length){const empty=document.createElement('small');empty.textContent='No captures yet.';menu.append(empty);}
+  syncCapturePicker();
+}
 function renderHistory(){
   const select=byId('saved-capture');
   select.replaceChildren(new Option('Choose a capture',''));
@@ -464,12 +505,14 @@ function renderHistory(){
     const date=new Date(entry.time).toLocaleString();
     return entry.label+(entry.label.endsWith(' / '+date)?'':' / '+date)+(entry.partial?' / Partial':'');
   };
-  saved.forEach((entry,index)=>{if(!isArchivedCopy(entry))select.add(new Option(label(entry),'browser:'+index));});
+  saved.forEach((entry,index)=>{if(!isArchivedCopy(entry)&&!matchingRecording(entry))select.add(new Option(label(entry),'browser:'+index));});
   recordings.forEach(entry=>{
     const alreadyArchived=!entry.permanent&&archived.some(row=>matchingRecording(row)?.id===entry.id);
     if(!alreadyArchived)select.add(new Option(label(entry)+(entry.permanent?' / Archived':' / Recorded on Hub'),'recording:'+entry.id));
   });
   archived.forEach(entry=>select.add(new Option(label(entry)+' / Archived','archive:'+entry.id)));
+  captureSelection.clear();
+  renderCapturePicker();
   byId('exit-replay').onclick();
 }
 function selectedCapture(){
@@ -534,6 +577,23 @@ async function manageCapture(action){
     byId('archive-status').textContent=action==='rename'?'Capture renamed.':'Capture deleted.';
   }catch(error){byId('archive-status').textContent=error.message;}
 }
+byId('merge-save').onclick=async()=>{
+  const ids=[...captureSelection].filter(value=>!value.startsWith('browser:')).map(value=>value.split(':')[1]);
+  const label=byId('merge-name').value.trim();
+  const feedback=byId('archive-status'),button=byId('merge-save');
+  if(ids.length<2||ids.length>8||!label){feedback.textContent='Choose two to eight segments and enter a name.';return;}
+  button.disabled=true;
+  try{
+    const response=await writeDashboard('/api/combat-dashboard/merge-captures',{ids,label});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error);
+    await loadArchive();renderHistory();
+    byId('saved-capture').value='recording:'+result.id;
+    await byId('saved-capture').onchange();
+    feedback.textContent='Merged capture saved. Original segments are still available.';
+  }catch(error){feedback.textContent=error.message;}
+  finally{syncCapturePicker();}
+};
 byId('rename-capture').onclick=()=>manageCapture('rename');
 byId('delete-capture').onclick=()=>manageCapture('delete');
 function describe(event) {
@@ -576,10 +636,10 @@ function appendEvent(list,event){
   }
   list.append(item);
 }
-function drawTimeline(){
-  const chart=byId('chart'), end=Math.floor(lastCombatMs/1000);
+function drawTimeline(events=recorded,at=lastCombatMs){
+  const chart=byId('chart'), end=Math.floor(at/1000);
   const buckets=Array.from({length:15},()=>[0,0]);
-  for(const event of recorded){
+  for(const event of events){
     const index=Math.floor(event.utc_ms/1000)-end+14;
     if(index<0||index>=15)continue;
     if(event.type==='damage_observed')buckets[index][0]+=event.amount;
@@ -592,6 +652,79 @@ function drawTimeline(){
     mark.title=(index-14)+'s · '+amount+' '+(series?'healing':'damage');
     return mark;
   })));
+}
+let bossCatalogue=[];
+let bossesByEntry=new Map(),bossesByName=new Map();
+const bossMetadata=dashboardStatus.then(async data=>{
+  if(!data.enabled)return;
+  const response=await fetch('/api/combat-dashboard/encounters',{cache:'no-store'});
+  if(!response.ok)return;
+  bossCatalogue=await response.json();
+  for(const boss of bossCatalogue){
+    for(const entry of boss.entries)bossesByEntry.set(entry,boss);
+    const name=boss.name.toLowerCase();
+    if(!bossesByName.has(name))bossesByName.set(name,boss);
+    else bossesByName.set(name,null);
+  }
+}).catch(()=>{});
+function bossFor(event,side){
+  const unit=String(event[side+'_unit']||'0');
+  const name=event[side+'_name'];
+  if(unit!=='0'&&/^\d{1,20}$/.test(unit)){
+    const raw=BigInt(unit);
+    if(raw>>48n!==0xf130n&&raw>>48n!==0xf150n)return null;
+    const boss=bossesByEntry.get(Number((raw>>24n)&0xffffffn));
+    if(boss)return {boss,unit};
+  }
+  const boss=name&&bossesByName.get(name.toLowerCase());
+  return boss?{boss,unit}:null;
+}
+function detectEncounters(events){
+  const encounters=[],open=new Map();
+  for(const event of events){
+    if(!['damage_observed','ability_damage','death'].includes(event.type))continue;
+    const sides=event.type==='death'?['target']:['source','target'];
+    for(const side of sides){
+      const match=bossFor(event,side);
+      if(!match)continue;
+      const key=match.unit==='0'?match.boss.dungeon+'/'+match.boss.name:match.unit;
+      let encounter=open.get(key);
+      if(!encounter||encounter.finished||event.utc_ms-encounter.last>25000){
+        if(event.type==='death'&&encounter?.finished)continue;
+        encounter={...match.boss,first:event.utc_ms,last:event.utc_ms,finished:false};
+        open.set(key,encounter);encounters.push(encounter);
+      }
+      encounter.last=event.utc_ms;
+      if(event.type==='death')encounter.finished=true;
+    }
+  }
+  return encounters;
+}
+function encounterWindow(){
+  const choice=byId('replay-encounter').value;
+  const encounter=choice===''?null:replayEncounters[Number(choice)];
+  if(!encounter)return {events:replayEvents,encounter};
+  return {events:replayEvents.filter(event=>event.utc_ms>=encounter.first-2000&&event.utc_ms<=encounter.last+(encounter.finished?2000:3000)),encounter};
+}
+function syncReplayRange(goToEnd=false){
+  const position=byId('replay-position'),{events}=encounterWindow();
+  position.disabled=!events.length;
+  position.step=1;position.max=events.length?events.at(-1).utc_ms-events[0].utc_ms:0;
+  position.value=goToEnd?position.max:0;
+  position.oninput();
+}
+byId('replay-encounter').onchange=()=>{
+  replayTarget=null;
+  syncReplayRange(Boolean(byId('replay-encounter').value));
+};
+function renderReplayTotals(events){
+  const values={damage:0,heal:0,kills:0,deaths:0};
+  for(const event of events){
+    if(event.type==='damage_observed')values.damage+=event.amount;
+    else if(event.type==='effective_heal')values.heal+=event.amount;
+    else if(event.type==='death')values[event.target_player?'deaths':'kills']++;
+  }
+  for(const [field,value] of Object.entries(values))byId(field).textContent=value.toLocaleString();
 }
 function targetIdentity(event){
   const unit=String(event.target_unit||'0');
@@ -653,9 +786,11 @@ byId('exit-replay').onclick=()=>{
   byId('saved-capture').value='';
   byId('saved-capture').onchange();
 };
-byId('saved-capture').onchange=async()=>{
+byId('saved-capture').onchange=async(preserveSelection=false)=>{
   const position=byId('replay-position');
   const value=byId('saved-capture').value;
+  if(preserveSelection!==true){captureSelection.clear();if(value)captureSelection.add(value);}
+  syncCapturePicker();
   const token=++archiveToken;
   replayTarget=null;
   archiveSelected=null;
@@ -674,29 +809,54 @@ byId('saved-capture').onchange=async()=>{
     }catch(error){if(token===archiveToken)byId('archive-status').textContent=error.message;}
   }
   const entry=selectedCapture();
-  position.disabled=!entry;
+  replayEvents=entry?[...entry.events].sort((a,b)=>a.utc_ms-b.utc_ms):[];
+  await bossMetadata;
+  if(token!==archiveToken)return;
+  replayEncounters=detectEncounters(replayEvents);
+  const bossSelect=byId('replay-encounter');
+  bossSelect.replaceChildren(new Option('Whole capture',''));
+  replayEncounters.forEach((boss,index)=>{
+    const time=((boss.first-replayEvents[0].utc_ms)/1000).toFixed(0);
+    bossSelect.add(new Option(boss.name+' / '+boss.dungeon+' / '+time+' s',index));
+  });
+  byId('replay-encounter-control').hidden=!replayEncounters.length;
   byId('rename-capture').disabled=byId('delete-capture').disabled=!entry;
-  position.max=entry?entry.events.length-1:0;
-  position.value=0;
-  position.oninput();
+  syncReplayRange();
 };
 byId('replay-position').oninput=()=>{
   const list=byId('replay-events');list.replaceChildren();
   const entry=selectedCapture();
   closeAbilities();
-  if(!entry?.events.length){
-    replay=null;replayTarget=null;byId('replay-time').textContent='';byId('replay-banner').hidden=true;renderMeter();renderParty();return;
+  const {events:windowEvents,encounter}=encounterWindow();
+  if(!entry||!windowEvents.length){
+    byId('replay-activity').textContent='';
+    replay=null;replayTarget=null;byId('replay-time').textContent='';byId('replay-banner').hidden=true;renderMeter();renderParty();drawTimeline();if(totals)for(const [key,value] of Object.entries(totals))byId(key).textContent=value.toLocaleString();return;
   }
-  const index=Number(byId('replay-position').value);
-  byId('replay-time').textContent=((entry.events[index].utc_ms-entry.events[0].utc_ms)/1000).toFixed(1)+' s';
-  const events=entry.events.slice(0,index+1);
+  const offset=Number(byId('replay-position').value);
+  const at=windowEvents[0].utc_ms+offset;
+  let left=0,right=windowEvents.length;
+  while(left<right){
+    const mid=(left+right)>>>1;
+    if(windowEvents[mid].utc_ms<=at)left=mid+1;else right=mid;
+  }
+  const events=windowEvents.slice(0,left);
+  byId('replay-time').textContent=(offset/1000).toFixed(1)+' s';
+  const lastCombat=events.findLast(event=>event.type==='damage_observed'||event.type==='effective_heal');
+  const elapsed=lastCombat?(at-lastCombat.utc_ms)/1000:null;
+  byId('replay-activity').textContent=elapsed===null?'No damage or healing recorded yet.':
+    elapsed>=5?'Last recorded damage or healing '+elapsed.toFixed(1)+' s ago.':'';
   replay=replayMeters(events,replayTarget);
+  replay.at=at;
   replay.hasAbilityData=entry.events.some(event=>event.type==='ability_damage'||event.type==='ability_heal');
-  byId('replay-caption').textContent='Replay / '+entry.label+' / '+byId('replay-time').textContent+(replayTarget?' / Target: '+replayTarget.name:'');
+  byId('replay-caption').textContent='Replay / '+(encounter?encounter.name:entry.label)+' / '+byId('replay-time').textContent+(replayTarget?' / Target: '+replayTarget.name:'');
   byId('replay-banner').hidden=false;
   byId('clear-replay-target').hidden=!replayTarget;
-  renderMeter();renderParty();
-  events.filter(event=>!event.type.startsWith('ability_')&&event.type!=='health_sample'&&matchesReplayTarget(event,replayTarget)).slice(-8).forEach(event=>appendEvent(list,event));
+  const shown=events.filter(event=>matchesReplayTarget(event,replayTarget));
+  renderMeter();renderParty();drawTimeline(shown,at);renderReplayTotals(shown);
+  const casts=[...replay.casts.values()].filter(cast=>cast.finish>at);
+  byId('samples').textContent=casts.length?casts.map(cast=>spellName(cast.spell)).join(' | '):'No active casts sampled.';
+  const recent=shown.filter(event=>!event.type.startsWith('ability_')&&event.type!=='health_sample').slice(-8);
+  recent.forEach(event=>appendEvent(list,event));
 };
 renderHistory();
 dashboardStatus.then(data=>{
@@ -773,7 +933,7 @@ async function capture(selection){
       }else addToMeter('heal',event.source_owner_guid,event.source_name,event.amount,event.source_unit);
     }
     totals[field]+=event.type==='death'?1:event.amount;
-    byId(field).textContent=totals[field].toLocaleString();
+    if(!replay)byId(field).textContent=totals[field].toLocaleString();
     const list=byId('events');
     appendEvent(list,event);list.prepend(list.lastElementChild);
     if(list.children.length>8)list.lastElementChild.remove();
@@ -781,7 +941,7 @@ async function capture(selection){
   const samples=[...sampleRows.values()].filter(event=>Date.now()-event.utc_ms<2500);
   for(const [key,event] of sampleRows)if(Date.now()-event.utc_ms>=2500)sampleRows.delete(key);
   byId('samples').textContent=samples.length?samples.map(describe).join(' | '):'No recent threat or cast samples.';
-  if(meterChanged)drawTimeline();
+  if(meterChanged&&!replay)drawTimeline();
   if(meterChanged||threatChanged)renderMeter();
   renderParty();
   if(pendingGap)status('Monitoring · Some combat events were missed.');

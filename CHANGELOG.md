@@ -1,3 +1,9 @@
+## v0.1.19 - Combat Dashboard (2026-11-30)
+
+- Monitor a character, party or raid with configurable meters, threat, health and sampled casts.
+- Record in the background, then replay, rename, merge and archive captures.
+- Filter replays by target or detected dungeon boss encounter. Partial recordings retain their gaps.
+
 ## v0.1.18 - Auction House market integration (2026-11-25)
 
 - Browse the Forever Auction House and open Market Preview from the navigation.

@@ -66,6 +66,8 @@ class CombatDashboard:
             return self.monitor.latest()
         if route in ('spells', 'spell-icons'):
             return self.index(self.metadata / ('spell-names.json' if route == 'spells' else 'spell-icons.json'))
+        if route == 'encounters':
+            return self.index(self.metadata / 'encounters.json') or []
         if route == 'classes':
             saved = self.index(self.metadata / 'character-classes.json')
             snapshot = self.index(self.class_snapshot) if self.class_snapshot else {}
@@ -96,6 +98,12 @@ class CombatDashboard:
                 raise ValueError('Invalid recording ID.')
             self.archive.promote(key)
             return {'id': key}
+        if route == 'merge-captures':
+            keys = payload.get('ids')
+            if not isinstance(keys, list) or not all(isinstance(key, str) and
+                    re.fullmatch(r'(?:[a-f0-9]{32}|[a-f0-9]{64})', key) for key in keys):
+                raise ValueError('Choose saved recordings to merge.')
+            return {'id': self.archive.merge(keys, payload.get('label'))}
         if route == 'capture-management':
             key = payload.get('id')
             if not isinstance(key, str) or not re.fullmatch(r'(?:[a-f0-9]{32}|[a-f0-9]{64})', key):
