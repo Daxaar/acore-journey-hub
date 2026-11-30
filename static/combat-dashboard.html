@@ -1,8 +1,13 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Combat Dashboard</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Combat Dashboard &#183; Journey Hub</title>
+<link rel="icon" href="/emblem.svg">
+<link rel="stylesheet" href="/style.css">
+<script src="/appearance.js"></script>
 <link rel="stylesheet" href="/combat-dashboard.css">
-<header><div class="muted">AzerothCore Journey Hub</div><h1>Combat Dashboard</h1><nav class="page-nav" aria-label="Pages">
+</head><body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
+<div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
+<nav class="page-nav" aria-label="Pages">
       <a class="page-switch" href="/">Dashboard</a>
       <a class="page-switch" href="/armory">Armory</a>
       <a class="page-switch" href="/gear-planner">Gear Planner</a>
@@ -23,7 +28,7 @@
       <a class="page-switch" href="/combat-dashboard" aria-current="page">Combat Dashboard</a>
       <a class="page-switch" href="/settings">Settings</a>
     </nav></header>
-<main><p id="setup-note" hidden></p>
+<main class="combat-dashboard"><h1>Combat Dashboard</h1><p id="setup-note" hidden><span id="setup-status"></span> <a href="https://github.com/Daxaar/acore-journey-hub/blob/main/docs/combat-dashboard.md">See the setup guide</a>.</p>
 <div class="controls">
 <label>Online character<select id="character"></select></label>
 <label>Watch scope<select id="scope"><option value="character">Character</option><option value="group">Party or raid</option></select></label>
@@ -59,4 +64,4 @@
 <h2 id="ability-title">Abilities</h2><p id="ability-note" class="muted"></p><ol id="ability-list" class="ability-list"></ol>
 </aside></main>
 <script src="/combat-dashboard.js" defer></script>
-</html>
+</body></html>

@@ -13,7 +13,7 @@ from combat_monitor import CombatMonitor
 class CombatDashboard:
     def __init__(self, root):
         self.enabled = False
-        self.error = 'Combat Dashboard is disabled. See the setup guide.'
+        self.error = 'Combat Dashboard is disabled.'
         self.indexes = {}
         self.index_lock = threading.Lock()
         config = root / 'combat-dashboard.json'

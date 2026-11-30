@@ -2,13 +2,16 @@ const sessionToken=fetch('/api/session').then(response=>response.json()).then(da
 async function writeDashboard(path,data){
   return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Token':await sessionToken},body:JSON.stringify(data)});
 }
-fetch('/api/combat-dashboard/status').then(response=>response.json()).then(data=>{
+const dashboardStatus=fetch('/api/combat-dashboard/status')
+  .then(response=>response.json())
+  .catch(()=>({enabled:false,error:'Combat Dashboard status is unavailable.'}));
+dashboardStatus.then(data=>{
   if(!data.enabled){
-    const note=document.getElementById('setup-note');
-    note.textContent=data.error||'Combat Dashboard capture is disabled. See the setup documentation.';
-    note.hidden=false;
+    document.getElementById('setup-status').textContent=data.error||'Combat Dashboard capture is disabled.';
+    document.getElementById('setup-note').hidden=false;
+    document.getElementById('status').hidden=true;
   }
-}).catch(()=>{});
+});
 
 const byId=id=>document.getElementById(id);
 const character=byId('character'), scope=byId('scope'), start=byId('start'), stop=byId('stop');
@@ -696,7 +699,9 @@ byId('replay-position').oninput=()=>{
   events.filter(event=>!event.type.startsWith('ability_')&&event.type!=='health_sample'&&matchesReplayTarget(event,replayTarget)).slice(-8).forEach(event=>appendEvent(list,event));
 };
 renderHistory();
-loadArchive().then(()=>{if(!byId('saved-capture').value)renderHistory();}).catch(error=>{byId('archive-status').textContent=error.message;});
+dashboardStatus.then(data=>{
+  if(data.enabled)loadArchive().then(()=>{if(!byId('saved-capture').value)renderHistory();}).catch(error=>{byId('archive-status').textContent=error.message;});
+});
 const status=message=>{byId('status').textContent=message;};
 function controls(){
   byId('capture-name').disabled=character.disabled=scope.disabled=busy||Boolean(active);
@@ -879,5 +884,4 @@ async function refreshRoster(){
   }catch(error){status(error.message);}
 }
 let statusInitialized=false;
-refreshRoster();
-setInterval(refreshRoster,2000);
+dashboardStatus.then(data=>{if(data.enabled){refreshRoster();setInterval(refreshRoster,2000);}});
