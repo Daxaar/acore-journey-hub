@@ -13,7 +13,7 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parent
 NAME='acore-journey-hub'
-VERSION='0.1.19'
+VERSION='0.1.20'
 ARCHIVE_NAME='azerothcore-journey-hub-v'+VERSION
 SOURCE_FILES=(
     'combat_admin.py','combat_dashboard.py','prepare_combat_encounters.py','combat_monitor.py','capture_archive.py','capture_recorder.py','docs/combat-dashboard.md',
