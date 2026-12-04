@@ -51,3 +51,7 @@ bot-monitor/
 /combat-dashboard.json
 /combat-dashboard-assets/
 /combat-dashboard.sqlite3*
+
+# Private LAN administration credentials (never publish)
+.guild-tax-admin.json
+guild-tax-admin.key

@@ -1,3 +1,10 @@
+## v0.1.20 - Combat Dashboard LAN access (2026-12-04)
+
+- Allow read-only Combat Dashboard data on configured LAN hosts and protect monitoring and capture-management writes with the existing Guild Tax management key and Hub session token.
+- Remember LAN access for seven days with a revocable, browser-specific HttpOnly cookie; Lock revokes the server-side session. Localhost administration is unchanged.
+- Move the management key and access controls into the Dashboard heading and document fresh-install key setup.
+- The public package includes no management keys, private settings or remembered sessions.
+
 ## v0.1.19 - Combat Dashboard (2026-11-30)
 
 - Monitor a character, party or raid with configurable meters, threat, health and sampled casts.

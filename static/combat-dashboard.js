@@ -1,11 +1,56 @@
 const sessionToken=fetch('/api/session').then(response=>response.json()).then(data=>data.token);
-async function writeDashboard(path,data){
+let lanAuthorized=false, unlockPending=null;
+const keyInput=document.getElementById('combat-admin-key');
+const keyNote=document.getElementById('combat-key-note');
+function showLanAuthorization(authorized,message){
+  lanAuthorized=authorized;
+  document.getElementById('combat-key-entry').hidden=authorized;
+  document.getElementById('combat-key-unlocked').hidden=!authorized;
+  keyNote.textContent=message||(authorized?'Access is remembered for 7 days from unlock.':'Enter the key to remember access for 7 days.');
+  if(authorized)keyInput.value='';
+}
+async function postDashboard(path,data){
   return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Token':await sessionToken},body:JSON.stringify(data)});
+}
+async function unlockAccess(){
+  if(unlockPending)return unlockPending;
+  if(!keyInput.value)throw Error('Enter the Guild Tax management key to unlock LAN administration.');
+  unlockPending=(async()=>{
+    const response=await postDashboard('/api/combat-dashboard/unlock',{key:keyInput.value});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error);
+    showLanAuthorization(true);
+  })();
+  try{await unlockPending;}finally{unlockPending=null;}
+}
+async function writeDashboard(path,data){
+  if((await dashboardStatus).requires_key&&!lanAuthorized)await unlockAccess();
+  const response=await postDashboard(path,data);
+  if(response.status===403&&(await dashboardStatus).requires_key){
+    const current=await fetch('/api/combat-dashboard/status',{cache:'no-store'}).then(r=>r.json()).catch(()=>null);
+    if(current&&!current.authorized)showLanAuthorization(false,'Access expired or was revoked. Enter the management key again.');
+  }
+  return response;
 }
 const dashboardStatus=fetch('/api/combat-dashboard/status')
   .then(response=>response.json())
   .catch(()=>({enabled:false,error:'Combat Dashboard status is unavailable.'}));
+document.getElementById('combat-unlock').onclick=async()=>{
+  try{await unlockAccess();}catch(error){keyNote.textContent=error.message;}
+};
+keyInput.onkeydown=event=>{if(event.key==='Enter'){event.preventDefault();document.getElementById('combat-unlock').click();}};
+document.getElementById('combat-lock').onclick=async()=>{
+  try{
+    const response=await postDashboard('/api/combat-dashboard/lock',{});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error);
+    keyInput.value='';showLanAuthorization(false,'Access revoked. Enter the key to unlock again.');
+    if(active)end('LAN access revoked. The monitoring lease will expire automatically.');
+  }catch(error){keyNote.textContent=error.message;}
+};
 dashboardStatus.then(data=>{
+  document.getElementById('combat-key-label').hidden=!data.requires_key||!data.enabled;
+  if(data.requires_key)showLanAuthorization(Boolean(data.authorized));
   if(!data.enabled){
     document.getElementById('setup-status').textContent=data.error||'Combat Dashboard capture is disabled.';
     document.getElementById('setup-note').hidden=false;

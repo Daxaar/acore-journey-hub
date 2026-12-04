@@ -46,14 +46,29 @@ def saved_rates():
     return parse(path.read_text()) if path else None
 
 
+def admin_key_bytes():
+    """Read the existing management key without caching or exposing it."""
+    try:
+        key_path = setting('JOURNEY_HUB_GUILD_TAX_ADMIN_KEY_FILE', 'key_file')
+        if not key_path:
+            return None
+        key = Path(key_path).read_bytes().strip()
+        return key if len(key) >= 24 else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def admin_key_matches(entered):
+    key = admin_key_bytes()
+    return bool(key and isinstance(entered, str) and hmac.compare_digest(entered.encode(), key))
+
+
 def save_rates(payload, current_guilds):
     path = config_path()
     key_path = setting('JOURNEY_HUB_GUILD_TAX_ADMIN_KEY_FILE', 'key_file')
     if not path or not key_path:
         raise PermissionError('Guild tax editing is disabled.')
-    key = Path(key_path).read_bytes().strip()
-    entered = payload.get('key')
-    if len(key) < 24 or not isinstance(entered, str) or not hmac.compare_digest(entered.encode(), key):
+    if not admin_key_matches(payload.get('key')):
         raise PermissionError('Guild tax admin key was not accepted.')
     changes = payload.get('rates')
     if set(payload) != {'rates', 'key'} or not isinstance(changes, list) or not 1 <= len(changes) <= 1000:
