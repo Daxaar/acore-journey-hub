@@ -46,16 +46,21 @@ def saved_rates():
     return parse(path.read_text()) if path else None
 
 
-def admin_key_matches(entered):
-    """Validate the configured Guild Tax key without exposing or caching it."""
+def admin_key_bytes():
+    """Read the existing management key without caching or exposing it."""
     try:
         key_path = setting('JOURNEY_HUB_GUILD_TAX_ADMIN_KEY_FILE', 'key_file')
-        if not key_path or not isinstance(entered, str):
-            return False
+        if not key_path:
+            return None
         key = Path(key_path).read_bytes().strip()
-        return len(key) >= 24 and hmac.compare_digest(entered.encode(), key)
+        return key if len(key) >= 24 else None
     except (OSError, ValueError, TypeError):
-        return False
+        return None
+
+
+def admin_key_matches(entered):
+    key = admin_key_bytes()
+    return bool(key and isinstance(entered, str) and hmac.compare_digest(entered.encode(), key))
 
 
 def save_rates(payload, current_guilds):

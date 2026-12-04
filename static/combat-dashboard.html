@@ -28,7 +28,7 @@
       <a class="page-switch" href="/combat-dashboard" aria-current="page">Combat Dashboard</a>
       <a class="page-switch" href="/settings">Settings</a>
     </nav></header>
-<main class="combat-dashboard"><div class="combat-dashboard-heading"><h1>Combat Dashboard</h1><label id="combat-key-label" hidden>Management key <input id="combat-admin-key" type="password" autocomplete="off" placeholder="Guild Tax key" aria-describedby="combat-key-note"><small id="combat-key-note">Required for LAN monitoring and capture changes.</small></label></div><p id="setup-note" hidden><span id="setup-status"></span> <a href="https://github.com/Daxaar/acore-journey-hub/blob/main/docs/combat-dashboard.md">See the setup guide</a>.</p>
+<main class="combat-dashboard"><div class="combat-dashboard-heading"><h1>Combat Dashboard</h1><div id="combat-key-label" hidden><div id="combat-key-entry"><label>Management key <input id="combat-admin-key" type="password" autocomplete="off" placeholder="Guild Tax key" aria-describedby="combat-key-note"></label><button type="button" id="combat-unlock">Unlock</button></div><div id="combat-key-unlocked" hidden><span>LAN administration unlocked</span><button type="button" id="combat-lock">Lock</button></div><small id="combat-key-note" role="status">Remembered for 7 days on this browser.</small></div></div><p id="setup-note" hidden><span id="setup-status"></span> <a href="https://github.com/Daxaar/acore-journey-hub/blob/main/docs/combat-dashboard.md">See the setup guide</a>.</p>
 <div class="controls">
 <label>Online character<select id="character"></select></label>
 <label>Watch scope<select id="scope"><option value="character">Character</option><option value="group">Party or raid</option></select></label>

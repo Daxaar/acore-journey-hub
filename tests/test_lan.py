@@ -10,6 +10,7 @@ from http.server import ThreadingHTTPServer
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 import dashboard
+from combat_admin import CombatAdminSessions, LIFETIME
 
 
 class LanHttpTests(unittest.TestCase):
@@ -43,7 +44,8 @@ class LanHttpTests(unittest.TestCase):
         combat.read.side_effect = lambda route: {'enabled': True, 'error': None} if route == 'status' else {'characters': [{'guid': 123, 'name': 'Fixture', 'group': 'solo'}], 'ready': True}
         combat.write.return_value = {'ok': True}
         cache = fixture_cache(reader=lambda names: [])
-        with TemporaryDirectory() as temp, patch('dashboard.CombatDashboard', return_value=combat):
+        with (TemporaryDirectory() as temp, patch('dashboard.CombatDashboard', return_value=combat),
+              patch('dashboard.CombatAdminSessions', side_effect=lambda path, port: CombatAdminSessions(Path(temp)/'sessions.sqlite3', port))):
             keyfile = Path(temp) / 'key'
             key = 'synthetic-fixture-key-1234567890'
             keyfile.write_text(key + '\n')
@@ -89,6 +91,32 @@ class LanHttpTests(unittest.TestCase):
                     self.assertEqual(exc.exception.code, 403)
                     localhost = {'Content-Type': 'application/json', 'X-Dashboard-Token': token}
                     self.assertTrue(post('watch', localhost, {'action': 'stop'})['ok'])
+                    # A correctly entered key issues an HttpOnly, host-only seven-day cookie.
+                    for invalid in ('incorrect', ''):
+                        with self.assertRaises(HTTPError) as exc:
+                            post('unlock', headers, {'key': invalid})
+                        self.assertEqual(exc.exception.code, 403)
+                    request = Request(base+'/api/combat-dashboard/unlock', data=json.dumps({'key':key}).encode(), headers=headers)
+                    with urlopen(request) as response:
+                        self.assertTrue(json.load(response)['authorized'])
+                        cookie_header = response.headers['Set-Cookie']
+                    self.assertIn('Max-Age=604800', cookie_header)
+                    self.assertIn('HttpOnly', cookie_header)
+                    self.assertIn('SameSite=Strict', cookie_header)
+                    self.assertNotIn('Domain=', cookie_header)
+                    cookie = cookie_header.split(';')[0]
+                    unlocked = {**headers, 'Cookie':cookie}
+                    self.assertTrue(get('/api/combat-dashboard/status', {**lan,'Cookie':cookie})['authorized'])
+                    self.assertFalse(get('/api/combat-dashboard/status', lan)['authorized'])
+                    self.assertTrue(post('watch', unlocked, {'action':'renew'})['ok'])
+                    request = Request(base+'/api/combat-dashboard/lock', data=b'{}', headers=unlocked)
+                    with urlopen(request) as response:
+                        self.assertFalse(json.load(response)['authorized'])
+                        self.assertIn('Max-Age=0', response.headers['Set-Cookie'])
+                    with self.assertRaises(HTTPError) as exc:
+                        post('watch', unlocked, {'action':'renew'})
+                    self.assertEqual(exc.exception.code, 403)
+                    self.assertFalse(get('/api/combat-dashboard/status', {**lan,'Cookie':cookie})['authorized'])
                     keyfile.unlink()
                     with self.assertRaises(HTTPError) as exc:
                         post('watch', {**headers, 'X-Combat-Admin-Key': key}, {'action': 'stop'})

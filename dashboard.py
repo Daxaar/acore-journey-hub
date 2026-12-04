@@ -20,6 +20,7 @@ import os
 
 
 from combat_dashboard import CombatDashboard
+from combat_admin import CombatAdminSessions
 
 ROOT = Path(__file__).resolve().parent
 CLASSES = {1: 'Warrior', 2: 'Paladin', 3: 'Hunter', 4: 'Rogue', 5: 'Priest', 6: 'Death Knight',
@@ -362,6 +363,7 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
     combat_logs = CombatLogStore()
     combat_dashboard = CombatDashboard(ROOT)
     combat_dashboard_lock = threading.Lock()
+    combat_admin = CombatAdminSessions(ROOT / 'combat-admin-sessions.sqlite3', port)
     identity = ServerIdentity()
     token = secrets.token_urlsafe(32)
     class Handler(BaseHTTPRequestHandler):
@@ -371,11 +373,13 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
             # Paths/headers are untrusted; keep the local log small and credential-free.
             pass
 
-        def send(self, status, content_type, body, cache_control='no-store', attachment=None):
+        def send(self, status, content_type, body, cache_control='no-store', attachment=None, cookie=None):
             self.send_response(status)
             self.send_header('Content-Type', content_type)
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', cache_control)
+            if cookie:
+                self.send_header('Set-Cookie', cookie)
             if attachment:
                 self.send_header('Content-Disposition', f'attachment; filename="{attachment}"')
             self.send_header('X-Content-Type-Options', 'nosniff')
@@ -407,8 +411,8 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 return False
             return True
 
-        def json_response(self, status, payload):
-            self.send(status, 'application/json; charset=utf-8', json.dumps(payload).encode('utf-8'))
+        def json_response(self, status, payload, cookie=None):
+            self.send(status, 'application/json; charset=utf-8', json.dumps(payload).encode('utf-8'), cookie=cookie)
 
         def do_POST(self):
             if not self.allowed():
@@ -432,11 +436,29 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                     raise ValueError('Expected a JSON object.')
                 path = urlsplit(self.path).path
                 if path.startswith('/api/combat-dashboard/'):
-                    if not self.combat_local() and not admin_key_matches(self.headers.get('X-Combat-Admin-Key')):
-                        self.json_response(403, {'error': 'Enter the Guild Tax management key to change Combat Dashboard data over LAN.'})
-                        return
+                    route = path.removeprefix('/api/combat-dashboard/')
+                    cookie_token = combat_admin.cookie_token(self.headers.get('Cookie'))
                     with combat_dashboard_lock:
-                        result = combat_dashboard.write(path.removeprefix('/api/combat-dashboard/'), payload)
+                        if route == 'unlock':
+                            if set(payload) != {'key'}:
+                                raise ValueError('Enter the Guild Tax management key.')
+                            remembered = combat_admin.issue(payload.get('key'), cookie_token)
+                            if not remembered:
+                                self.json_response(403, {'error': 'Guild Tax management key was not accepted.'})
+                                return
+                            self.json_response(200, {'authorized': True}, cookie=combat_admin.cookie_header(remembered))
+                            return
+                        if route == 'lock':
+                            if payload:
+                                raise ValueError('Expected an empty lock request.')
+                            combat_admin.revoke(cookie_token)
+                            self.json_response(200, {'authorized': False}, cookie=combat_admin.cookie_header())
+                            return
+                        if (not self.combat_local() and not combat_admin.authorized(cookie_token)
+                                and not admin_key_matches(self.headers.get('X-Combat-Admin-Key'))):
+                            self.json_response(403, {'error': 'Unlock LAN administration with the Guild Tax management key.'})
+                            return
+                        result = combat_dashboard.write(route, payload)
                     self.json_response(200, result)
                 elif path == '/api/guild-tax/rate':
                     try:
@@ -553,7 +575,9 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 try:
                     result = combat_dashboard.read(route)
                     if route == 'status':
-                        result = {**result, 'requires_key': not self.combat_local()}
+                        local = self.combat_local()
+                        result = {**result, 'requires_key': not local,
+                                  'authorized': local or combat_admin.authorized(combat_admin.cookie_token(self.headers.get('Cookie')))}
                     self.json_response(200, result)
                 except LookupError as exc:
                     self.json_response(404, {'error': str(exc)})

@@ -25,3 +25,5 @@
 #combat-key-label[hidden]{display:none} #combat-admin-key{box-sizing:border-box;max-width:100%;font:inherit;padding:8px 12px;border-radius:5px;border:1px solid #6a5940;background:#242c20;color:inherit}
 
 .combat-dashboard-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 24px;margin-bottom:12px}.combat-dashboard-heading #combat-key-label{min-width:0;max-width:100%}
+
+#combat-key-label{display:grid;gap:4px} #combat-key-entry,#combat-key-unlocked{display:flex;align-items:end;gap:8px;flex-wrap:wrap} #combat-key-entry[hidden],#combat-key-unlocked[hidden]{display:none} #combat-key-unlocked{align-items:center}

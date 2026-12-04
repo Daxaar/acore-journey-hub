@@ -26,4 +26,17 @@ Select a recorded boss to replay the estimated encounter window, including heali
 
 ### LAN access
 
-Read-only Combat Dashboard data is accessible from configured allowed LAN hosts. Starting, renewing or stopping monitoring and saving, merging, renaming or deleting captures over LAN require the existing Guild Tax management key (configured through `JOURNEY_HUB_GUILD_TAX_ADMIN_KEY_FILE` or the private Guild Tax administrator settings). Enter it in the Management key field; it is not stored in browser storage. Localhost retains the existing access policy. All write requests also require the Hub session token. Use only a trusted LAN or a protected connection because plain HTTP does not encrypt the key.
+Read-only Combat Dashboard data is accessible from configured allowed LAN hosts. Starting, renewing or stopping monitoring and saving, merging, renaming or deleting captures over LAN require the existing Guild Tax management key (configured through `JOURNEY_HUB_GUILD_TAX_ADMIN_KEY_FILE` or the private Guild Tax administrator settings). Enter it in the Management key field and unlock. A browser-specific HttpOnly session cookie remembers access for seven days from unlock (not extended by use); the server stores only a keyed digest of the random token. Click Lock to revoke it immediately. The management key itself is not stored in browser storage; changing the key invalidates existing sessions. Localhost retains the existing access policy. All write requests also require the Hub session token. Use only a trusted LAN or a protected connection because plain HTTP does not encrypt the key.
+
+#### First-time LAN administrator setup
+
+The public release contains no management key or saved sessions. Localhost administration continues to work without one; allowed LAN hosts can view data but cannot administer captures until a key is configured. If Guild Tax administration is already configured, reuse that key file. Otherwise, on the Hub host, create a private random key (do not overwrite an existing key):
+
+```sh
+mkdir -p "$HOME/.config/journey-hub"
+chmod 700 "$HOME/.config/journey-hub"
+(umask 077; set -C; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$HOME/.config/journey-hub/guild-tax-admin.key")
+export JOURNEY_HUB_GUILD_TAX_ADMIN_KEY_FILE="$HOME/.config/journey-hub/guild-tax-admin.key"
+```
+
+Start the Hub from that environment, or set the variable in its persistent service configuration. Alternatively, use the private `.guild-tax-admin.json` in the Hub installation with `key_file` set to the absolute path of the key file; preserve any existing Guild Tax `config` field. Restrict the private settings and key files to the Hub service account (mode 0600). Read the key locally when needed and enter it in the Management key field. Never include either private file in source control or distribute the key with a release.
