@@ -23,3 +23,5 @@
 .capture-widget .capture-choice .capture-open{font:inherit;text-align:left;white-space:normal;overflow-wrap:anywhere;border:0;background:transparent;padding:0 3px;color:inherit}.capture-widget .capture-open:hover{text-decoration:underline}
 
 #combat-key-label[hidden]{display:none} #combat-admin-key{box-sizing:border-box;max-width:100%;font:inherit;padding:8px 12px;border-radius:5px;border:1px solid #6a5940;background:#242c20;color:inherit}
+
+.combat-dashboard-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px 24px;margin-bottom:12px}.combat-dashboard-heading #combat-key-label{min-width:0;max-width:100%}
