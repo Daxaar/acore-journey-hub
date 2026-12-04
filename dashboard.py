@@ -45,7 +45,7 @@ from transaction_monitoring import TransactionMonitoring
 from bot_monitor import BotMonitor, live_world_guilds
 from mailbox_view import MailboxProvider
 from guild_tax import get_guild_tax, current_guilds
-from guild_tax_config import save_rates
+from guild_tax_config import admin_key_matches, save_rates
 from transactions import get_transactions, export_transactions, transaction_locations
 from auctions import AuctionProvider
 from forever_auctions import get_forever_auctions
@@ -432,8 +432,8 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                     raise ValueError('Expected a JSON object.')
                 path = urlsplit(self.path).path
                 if path.startswith('/api/combat-dashboard/'):
-                    if not self.combat_local():
-                        self.json_response(403, {'error': 'Combat capture is available on the Hub host only.'})
+                    if not self.combat_local() and not admin_key_matches(self.headers.get('X-Combat-Admin-Key')):
+                        self.json_response(403, {'error': 'Enter the Guild Tax management key to change Combat Dashboard data over LAN.'})
                         return
                     with combat_dashboard_lock:
                         result = combat_dashboard.write(path.removeprefix('/api/combat-dashboard/'), payload)
@@ -550,11 +550,11 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
             path = urlsplit(self.path).path
             if path.startswith('/api/combat-dashboard/'):
                 route = path.removeprefix('/api/combat-dashboard/')
-                if not self.combat_local():
-                    self.json_response(403, {'error': 'Combat Dashboard data is available on the Hub host only.'})
-                    return
                 try:
-                    self.json_response(200, combat_dashboard.read(route))
+                    result = combat_dashboard.read(route)
+                    if route == 'status':
+                        result = {**result, 'requires_key': not self.combat_local()}
+                    self.json_response(200, result)
                 except LookupError as exc:
                     self.json_response(404, {'error': str(exc)})
                 except (OSError, ValueError, sqlite3.Error):

@@ -23,3 +23,7 @@ WHERE e.creditType=0;
 ```
 
 Select a recorded boss to replay the estimated encounter window, including healing and damage involving adds during that window. Estimates use boss combat activity and deaths. Longer phases without observed activity, missing telemetry, and scripted encounters can affect detection.
+
+### LAN access
+
+Read-only Combat Dashboard data is accessible from configured allowed LAN hosts. Starting, renewing or stopping monitoring and saving, merging, renaming or deleting captures over LAN require the existing Guild Tax management key (configured through `JOURNEY_HUB_GUILD_TAX_ADMIN_KEY_FILE` or the private Guild Tax administrator settings). Enter it in the Management key field; it is not stored in browser storage. Localhost retains the existing access policy. All write requests also require the Hub session token. Use only a trusted LAN or a protected connection because plain HTTP does not encrypt the key.

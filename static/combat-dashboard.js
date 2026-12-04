@@ -1,11 +1,18 @@
 const sessionToken=fetch('/api/session').then(response=>response.json()).then(data=>data.token);
 async function writeDashboard(path,data){
-  return fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Token':await sessionToken},body:JSON.stringify(data)});
+  const headers={'Content-Type':'application/json','X-Dashboard-Token':await sessionToken};
+  if((await dashboardStatus).requires_key){
+    const key=document.getElementById('combat-admin-key').value;
+    if(!key)throw Error('Enter the Guild Tax management key to change Combat Dashboard data over LAN.');
+    headers['X-Combat-Admin-Key']=key;
+  }
+  return fetch(path,{method:'POST',headers,body:JSON.stringify(data)});
 }
 const dashboardStatus=fetch('/api/combat-dashboard/status')
   .then(response=>response.json())
   .catch(()=>({enabled:false,error:'Combat Dashboard status is unavailable.'}));
 dashboardStatus.then(data=>{
+  document.getElementById('combat-key-label').hidden=!data.requires_key||!data.enabled;
   if(!data.enabled){
     document.getElementById('setup-status').textContent=data.error||'Combat Dashboard capture is disabled.';
     document.getElementById('setup-note').hidden=false;
