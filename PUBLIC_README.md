@@ -170,3 +170,10 @@ For an existing collector, set JOURNEY_HUB_MARKET_DATA to its archive directory 
 ### Combat Dashboard
 
 Watch a character, party or raid and replay archived captures with the optional Combat Monitor module. See the [Combat Dashboard setup guide](docs/combat-dashboard.md).
+
+
+### Shared Hub, independent realms
+
+Use the same release on each realm with a separate installation and connection, settings, groups, local databases, assets, control paths and market policy. Optional module navigation is discovered from exporter configuration and readable ledger tables. An optional private `realm-capabilities.json` can hide a tab (e.g. `{"guild-tax":false}`); it is not an access-control credential or proof of module installation. Unsupported direct pages explain the missing capability. A temporary database error is distinct from a missing table.
+
+Market workers optionally accept an absolute local `catalogue` file containing comma-separated eligible item IDs, intersected with the pilot list when applicable. Missing/invalid/empty catalogues keep the last good price file. Set `"price_file_mode":"0644"` only for a realm whose game process needs a different user to read its generated prices.csv; default 0600, optional 0640. Other data and archive files remain private. Keep each realm's catalogue, history, publishing output and worker separate. Do not copy credentials or realm data into the release.

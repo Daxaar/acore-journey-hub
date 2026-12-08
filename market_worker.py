@@ -16,6 +16,24 @@ from market_policy import generate
 from mysql_access import DatabaseError
 
 
+def publishing_options(policy):
+    """Optional realm-local stock catalogue and permissions for the generated price CSV."""
+    allowed = set(DEFAULT_ITEMS) if policy.get('pilot', True) else None
+    if 'catalogue' in policy:
+        path=Path(policy['catalogue']).expanduser()
+        if not path.is_absolute() or not path.is_file() or path.stat().st_size>1_000_000:
+            raise ValueError('Invalid market listing catalogue.')
+        items=path.read_text(encoding='ascii').strip().split(',')
+        if not items or len(items)>50000 or any(not item.isascii() or not item.isdecimal() or not 1<int(item)<=4294967295 for item in items):
+            raise ValueError('Invalid market listing catalogue.')
+        catalogue={int(item) for item in items}
+        allowed=catalogue if allowed is None else catalogue.intersection(allowed)
+        if not allowed:raise ValueError('No eligible item IDs in the market listing catalogue.')
+    mode=policy.get('price_file_mode','0600')
+    if mode not in ('0600','0640','0644'):raise ValueError('Invalid generated price-file permissions.')
+    return allowed,int(mode,8)
+
+
 def cycle(config, root, log):
     try:
         stamp, count = collect(root)
@@ -38,8 +56,8 @@ def cycle(config, root, log):
         if mode not in ('live','historical') or type(policy['freshness_hours']) is not int or not 1 <= policy['freshness_hours'] <= 24:
             raise ValueError('Invalid publishing policy.')
         output = Path(policy['output']).expanduser()
-        allowed = DEFAULT_ITEMS if policy.get('pilot', True) else None
-        result = generate(mode, output, policy['freshness_hours'], allowed_items=allowed)
+        allowed,price_mode=publishing_options(policy)
+        result = generate(mode, output, policy['freshness_hours'], allowed_items=allowed, price_file_mode=price_mode)
         log.info('Publisher status: %s', {key:value for key,value in result.items() if key!='anniversary_ids'})
         try:
             snapshot = sample_analytics(output, policy.get('bot_ids', []))

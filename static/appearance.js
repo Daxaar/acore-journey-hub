@@ -68,3 +68,26 @@
   addEventListener('pagehide',()=>{if(owned&&token)send('depart');});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)send('presence');});
 })();
+
+// All realms share the same page templates. Optional server-module tabs are discovered locally.
+(() => {
+  const optional=new Set(['/live-world','/transactions','/guild-tax','/combat-dashboard']);
+  const ready=fetch('/api/capabilities',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Capabilities unavailable');return r.json();});
+  function apply(result){
+    for(const a of document.querySelectorAll('.page-nav a.page-switch')){
+      const path=new URL(a.href,location.href).pathname;
+      if(optional.has(path))a.hidden=result?.features?.[path.slice(1)]?.visible!==true;
+    }
+    const path=location.pathname;
+    if(optional.has(path)&&result?.features?.[path.slice(1)]?.visible===false){
+      const main=document.querySelector('main');
+      if(main&&!document.getElementById('realm-capability-note')){
+        const note=document.createElement('p');note.id='realm-capability-note';note.className='error-banner';
+        note.textContent=result.features[path.slice(1)].reason||'This feature is unavailable on this realm.';
+        main.prepend(note);
+      }
+    }
+  }
+  function initialise(){ready.then(apply).catch(()=>{ /* Existing navigation remains usable on unexpected transport failure. */ });}
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initialise,{once:true});else initialise();
+})();

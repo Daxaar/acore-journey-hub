@@ -1,3 +1,10 @@
+## v0.1.22 - Shared realm Hub (2026-12-08)
+
+- Detect optional server capabilities from local exporter configuration and readable ledger tables; retain a single set of navigation templates.
+- Support optional realm-local market catalogue filtering, preserving the pilot intersection and last-good publication.
+- Configure generated prices.csv file permissions independently of private archive/status data, with secure defaults.
+- Retain separate per-realm storage and deployment configuration; no game schema changes.
+
 ## v0.1.21 - Quest Chain Visualisation and resilient combat recording (2026-12-08)
 
 - Discover connected quest chains from realm-local AzerothCore quest relationships and availability conditions, with explicit AND/OR, breadcrumb, alternative and optional relationships.
