@@ -1,3 +1,10 @@
+## v0.1.21 - Quest Chain Visualisation and resilient combat recording (2026-12-08)
+
+- Discover connected quest chains from realm-local AzerothCore quest relationships and availability conditions, with explicit AND/OR, breadcrumb, alternative and optional relationships.
+- Inspect saved character/group progression, possible next quests and known blockers. Preserve existing World Search and quest details; unresolved runtime/Individual Progression restrictions remain explicitly unknown.
+- Float, resize, pan, zoom or dock the chain view, and remember the preferred layout. Group Status and chain node tooltips wait 350 ms on hover.
+- Combat Dashboard recorder owns the short server lease with browser-presence grace, configurable inactivity timeout and persisted stop reasons.
+
 ## v0.1.20 - Combat Dashboard LAN access (2026-12-04)
 
 - Allow read-only Combat Dashboard data on configured LAN hosts and protect monitoring and capture-management writes with the existing Guild Tax management key and Hub session token.
