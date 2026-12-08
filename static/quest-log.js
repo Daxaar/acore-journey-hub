@@ -61,15 +61,15 @@ function showParty(anchor,pinned=false) {
   partyPinned=pinned;partyTooltip.classList.toggle('chain-hover',anchor.dataset.chainNode==='true'&&!pinned);anchor.setAttribute('aria-describedby','quest-party-tooltip');partyTooltip.hidden=false;renderParty();
 }
 function attachParty(anchor,click=false,hoverTarget=anchor) {
-  const chain=anchor.dataset.chainNode==='true';
+  const delayed=anchor.dataset.chainNode==='true'||click;
   hoverTarget.addEventListener('mouseenter',()=>{
-    if(!chain){showParty(anchor,partyPinned&&partyAnchor===anchor);return;}
+    if(!delayed){showParty(anchor,partyPinned&&partyAnchor===anchor);return;}
     if(partyAnchor!==anchor)hideParty();
     clearTimeout(partyHideTimer);clearTimeout(partyShowTimer);
-    partyShowTimer=setTimeout(()=>{if(anchor.isConnected&&hoverTarget.matches(':hover'))showParty(anchor);},350);
+    partyShowTimer=setTimeout(()=>{if(anchor.isConnected&&hoverTarget.matches(':hover'))showParty(anchor,partyPinned&&partyAnchor===anchor);},350);
   });
   hoverTarget.addEventListener('mouseleave',()=>{clearTimeout(partyShowTimer);if(!partyPinned)partyHideTimer=setTimeout(hideParty,150);});
-  anchor.addEventListener('focus',()=>{if(chain?anchor.matches(':focus-visible'):hoverTarget===anchor||anchor.matches(':focus-visible'))showParty(anchor);});
+  anchor.addEventListener('focus',()=>{if(delayed?anchor.matches(':focus-visible'):hoverTarget===anchor||anchor.matches(':focus-visible'))showParty(anchor);});
   anchor.addEventListener('blur',()=>{if(!partyPinned)hideParty();});
   if(click)anchor.addEventListener('click',()=>{if(partyPinned&&partyAnchor===anchor)hideParty();else showParty(anchor,true);});
 }
