@@ -22,7 +22,10 @@ class CaptureArchive:
                 recording_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL,
                 PRIMARY KEY (recording_id, seq)
             );
-            UPDATE recording SET state='recent',partial=1 WHERE state='active';""")
+            """)
+            if 'stop_reason' not in {row[1] for row in db.execute('PRAGMA table_info(recording)')}:
+                db.execute('ALTER TABLE recording ADD COLUMN stop_reason TEXT')
+            db.execute("UPDATE recording SET state='recent',partial=1,stop_reason='Hub restarted' WHERE state='active'")
 
     def list(self):
         with closing(sqlite3.connect(self.path)) as db:
@@ -72,28 +75,28 @@ class CaptureArchive:
             if partial:
                 db.execute('UPDATE recording SET partial=1 WHERE id=?', (key,))
 
-    def finish_recording(self, key, partial=False):
+    def finish_recording(self, key, partial=False, reason=None):
         with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("""UPDATE recording SET state='recent',partial=MAX(partial,?)
-                          WHERE id=? AND state='active'""", (partial, key))
+            db.execute("""UPDATE recording SET state='recent',partial=MAX(partial,?),stop_reason=?
+                          WHERE id=? AND state='active'""", (partial, reason, key))
 
     def recordings(self):
         with closing(sqlite3.connect(self.path)) as db:
             return [dict(id=key, time=started, label=label, partial=bool(partial),
-                         permanent=state=='saved')
-                    for key, started, label, partial, state in db.execute("""
-                        SELECT id,started,label,partial,state FROM recording
+                         permanent=state=='saved', stop_reason=reason)
+                    for key, started, label, partial, state, reason in db.execute("""
+                        SELECT id,started,label,partial,state,stop_reason FROM recording
                         WHERE state IN ('recent','saved') ORDER BY started DESC""")]
 
     def recording(self, key):
         with closing(sqlite3.connect(self.path)) as db:
-            row = db.execute("""SELECT started,label,partial FROM recording
+            row = db.execute("""SELECT started,label,partial,stop_reason FROM recording
                                 WHERE id=? AND state IN ('recent','saved')""", (key,)).fetchone()
             if not row:
                 return None
             events = [json.loads(data) for (data,) in db.execute("""
                 SELECT data FROM recording_event WHERE recording_id=? ORDER BY seq""", (key,))]
-        return dict(time=row[0], label=row[1], partial=bool(row[2]), events=events)
+        return dict(time=row[0], label=row[1], partial=bool(row[2]), stop_reason=row[3], events=events)
 
     def promote(self, key):
         with closing(sqlite3.connect(self.path)) as db, db:

@@ -45,7 +45,7 @@ document.getElementById('combat-lock').onclick=async()=>{
     const result=await response.json();
     if(!response.ok)throw Error(result.error);
     keyInput.value='';showLanAuthorization(false,'Access revoked. Enter the key to unlock again.');
-    if(active)end('LAN access revoked. The monitoring lease will expire automatically.');
+    if(active)status('LAN access revoked. Unlock to manage the recording.');
   }catch(error){keyNote.textContent=error.message;}
 };
 dashboardStatus.then(data=>{
@@ -548,7 +548,7 @@ function renderHistory(){
   select.replaceChildren(new Option('Choose a capture',''));
   const label=entry=>{
     const date=new Date(entry.time).toLocaleString();
-    return entry.label+(entry.label.endsWith(' / '+date)?'':' / '+date)+(entry.partial?' / Partial':'');
+    return entry.label+(entry.label.endsWith(' / '+date)?'':' / '+date)+(entry.partial?' / Partial':'')+(entry.stop_reason?' / '+entry.stop_reason:'');
   };
   saved.forEach((entry,index)=>{if(!isArchivedCopy(entry)&&!matchingRecording(entry))select.add(new Option(label(entry),'browser:'+index));});
   recordings.forEach(entry=>{
@@ -911,6 +911,7 @@ const status=message=>{byId('status').textContent=message;};
 function controls(){
   byId('capture-name').disabled=character.disabled=scope.disabled=busy||Boolean(active);
   start.disabled=busy||Boolean(active)||!character.value;
+  byId('idle-timeout').disabled=busy||Boolean(active);
   stop.disabled=busy||!active;
   byId('pause-display').disabled=busy||!active;
   const group=character.selectedOptions[0]?.dataset.group;
@@ -922,6 +923,7 @@ async function watch(action,selection){
   const response=await writeDashboard('/api/combat-dashboard/watch',{action,...selection});
   const result=await response.json();
   if(!response.ok)throw Error(result.error);
+  return result;
 }
 async function readLatest() {
   const response=await fetch('/api/combat-dashboard/latest',{cache:'no-store'});
@@ -932,7 +934,7 @@ async function capture(selection){
   const batch=await readLatest();
   if(active!==selection||!batch.boot_ms)return;
   if(baselineBoot&&batch.boot_ms!==baselineBoot){
-    end('The worldserver restarted. Start a new capture.');
+    status('Worldserver restarted. Waiting for the Hub recorder to finalize.');
     return;
   }
   baselineBoot=batch.boot_ms;
@@ -1001,48 +1003,77 @@ function pauseDisplay(paused,message=''){
 byId('pause-display').onclick=()=>pauseDisplay(!displayPaused);
 function end(message){
   clearInterval(timer);
-  if(active&&recorded.length){
+  if(active&&!active.id&&recorded.length){
     const entry={time:active.started,label:active.captureName,partial:pendingGap||truncated,events:recorded};
     try{
       saved=[entry,...saved].slice(0,5);
       localStorage.setItem(historyKey,JSON.stringify(saved));renderHistory();
     }catch{message+=' Browser storage could not save this capture.';}
   }
-  active=null;pauseDisplay(false);status(message);controls();renderParty();
+  active=null;window.JourneyHubCombatTab?.clear();pauseDisplay(false);status(message);controls();renderParty();
   loadArchive().then(renderHistory).catch(error=>{byId('archive-status').textContent=error.message;});
 }
-start.onclick=async()=>{
-  busy=true;controls();
-  try{
-    const selection={guid:Number(character.value),scope:scope.value};
-    const baseline=await readLatest();
+const idleInput=byId('idle-timeout');
+try{
+  const savedIdle=localStorage.getItem('combat-dashboard-idle-minutes');
+  if(savedIdle!==null&&/^\d+$/.test(savedIdle)&&Number(savedIdle)<=1440)idleInput.value=savedIdle;
+}catch{}
+function attachCapture(info, baseline, label, resumed=false){
+    const selection={guid:info.guid,scope:info.scope};
     baselineBoot=baseline.boot_ms;droppedBaseline=baseline.dropped||0;
     lastSequence=(baseline.events||[]).at(-1)?.seq||baseline.sequence_before||0;
-    const started=Date.now(), label=character.selectedOptions[0].textContent;
-    const captureName=byId('capture-name').value.trim()||label+' / '+scope.selectedOptions[0].textContent;
-    await watch('start',{...selection,name:captureName});byId('exit-replay').onclick();
-    active={...selection,label,started,captureName};tick=0;pendingGap=false;recorded=[];truncated=false;sampleRows.clear();castWindows.clear();liveHealth.clear();
+    byId('exit-replay').onclick();
+    active={...selection,label,started:info.started,captureName:info.label,id:info.id};tick=0;
+    pendingGap=false;recorded=[];truncated=false;sampleRows.clear();castWindows.clear();liveHealth.clear();
     const current=active;
     totals={damage:0,heal:0,kills:0,deaths:0};
-    lastCombatMs=0;closeAbilities();Object.values(abilities).forEach(rows=>rows.clear());threats.clear();observedParty.clear();observeParty(selection.guid,current.label.split(" · ")[0]);renderParty();Object.values(meterTotals).forEach(rows=>rows.clear());
+    lastCombatMs=0;closeAbilities();Object.values(abilities).forEach(rows=>rows.clear());threats.clear();observedParty.clear();observeParty(selection.guid,label.split(" · ")[0]);renderParty();Object.values(meterTotals).forEach(rows=>rows.clear());
     renderMeter();drawTimeline();
     for(const field of Object.keys(totals))byId(field).textContent='0';
     byId('events').replaceChildren();
-    status('Monitoring '+character.selectedOptions[0].textContent+' · '+scope.selectedOptions[0].textContent);
+    status(resumed?'Recording reconnected · live meters from now; full recording on Hub.':'Monitoring '+label);
+    clearInterval(timer);
     timer=setInterval(async()=>{
       if(busy||reading||active!==current)return;
       reading=true;
       try{
-        if(++tick%10===0)await watch('renew',selection);
+        if(++tick%10===0){
+          const response=await fetch('/api/combat-dashboard/status',{cache:'no-store'});
+          if(!response.ok)throw Error('Hub temporarily unavailable.');
+          const state=await response.json();
+          if(state.active?.id!==current.id){
+            const result=await fetch('/api/combat-dashboard/recordings',{cache:'no-store'}).then(r=>r.json()).catch(()=>null);
+            const reason=result?.recordings?.find(row=>row.id===current.id)?.stop_reason;
+            end(reason?'Monitoring ended: '+reason:'Monitoring ended on the Hub.');
+            return;
+          }
+        }
         if(!displayPaused){
           const before=performance.now();
           await capture(current);
           if(active===current&&performance.now()-before>500)
             pauseDisplay(true,'Display paused after a slow update. Hub recording continues.');
         }
-      }catch(error){if(active===current)end(error.message);}
+      }catch(error){if(active===current)status('Display temporarily disconnected; Hub recording may continue. Retrying…');}
       finally{reading=false;}
     },200);
+    controls();
+}
+start.onclick=async()=>{
+  busy=true;controls();
+  try{
+    const selection={guid:Number(character.value),scope:scope.value};
+    const baseline=await readLatest();
+    const label=character.selectedOptions[0].textContent;
+    const captureName=byId('capture-name').value.trim()||label+' / '+scope.selectedOptions[0].textContent;
+    const idle=Number(idleInput.value);
+    if(idleInput.value===''||!Number.isInteger(idle)||idle<0||idle>1440)throw Error('Enter 0–1440 minutes; 0 disables the inactivity timeout.');
+    const tab=window.JourneyHubCombatTab?.prepare();
+    if(!tab)throw Error('Browser tab storage is required for monitoring.');
+    const result=await watch('start',{...selection,name:captureName,tab,idle_minutes:idle});
+    try{localStorage.setItem('combat-dashboard-idle-minutes',String(idle));}catch{}
+    await window.JourneyHubCombatTab.started();
+    attachCapture(result.active,baseline,label);
   }catch(error){status(error.message);}
   finally{busy=false;controls();}
 };
@@ -1069,9 +1100,7 @@ async function refreshRoster(){
     if(!response.ok)throw Error(data.error);
     if(active){
       const row=data.characters.find(row=>row.guid===active.guid);
-      if(data.ready&&(!row||(active.scope==='group'&&row.group==='solo'))){
-        await watch('stop');end('Monitoring ended because the character or group is unavailable.');
-      }else if(row&&!pendingGap){
+      if(row&&!pendingGap){
         status('Monitoring '+row.name+' · '+(active.scope==='character'?'Character (currently '+row.group+')':row.group));
       }
       return;
@@ -1089,4 +1118,16 @@ async function refreshRoster(){
   }catch(error){status(error.message);}
 }
 let statusInitialized=false;
-dashboardStatus.then(data=>{if(data.enabled){refreshRoster();setInterval(refreshRoster,2000);}});
+dashboardStatus.then(async data=>{
+  if(!data.enabled)return;
+  await refreshRoster();
+  if(data.active){
+    const info=data.active;
+    const row=[...character.options].find(option=>Number(option.value)===info.guid);
+    if(row){character.value=row.value;scope.value=info.scope;}
+    idleInput.value=info.idle_minutes;
+    try{attachCapture(info,await readLatest(),row?.textContent||info.label,true);}
+    catch{status('A capture is active on the Hub. Reload to reconnect.');}
+  }
+  setInterval(refreshRoster,2000);
+});

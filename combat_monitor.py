@@ -73,7 +73,7 @@ class CombatMonitor:
             character = next((row for row in roster["characters"] if row["guid"] == guid), None)
             if character is None or (scope == "group" and character["group"] not in ("party", "raid")):
                 raise ValueError("The chosen character or group is unavailable.")
-        self._write("watch.txt", f"{guid} {self._now() + 10_000} {scope}\n")
+        self._write("watch.txt", f"{guid} {self._now() + 25_000} {scope}\n")
 
     def latest(self):
         return self._read("latest.json")

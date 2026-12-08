@@ -32,3 +32,39 @@
   });
   window.dashboardSettingsReady.catch(() => {});
 })();
+
+// A monitoring session belongs to the browser tab, not to the Combat Dashboard page.
+(() => {
+  const key = 'journey-hub-combat-tab-v1';
+  const random = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), x=>x.toString(16).padStart(2,'0')).join('');
+  let tab, owned = false, token;
+  try { tab=sessionStorage.getItem(key); owned=Boolean(tab); } catch { return; }
+  const page=random();
+  async function send(action) {
+    if(!owned || !tab) return null;
+    try {
+      token ||= await fetch('/api/session',{cache:'no-store'}).then(r=>r.json()).then(d=>d.token);
+      const response=await fetch('/api/combat-dashboard/watch',{
+        method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Token':token},
+        body:JSON.stringify({action,tab,page}),keepalive:action==='depart'
+      });
+      if(!response.ok) { if(response.status===403)token=null; return null; }
+      const result=await response.json();
+      if(action==='presence'&&!result.active) clear();
+      return result;
+    } catch { token=null; return null; }
+  }
+  function clear(){owned=false;try{sessionStorage.removeItem(key);}catch{}}
+  window.JourneyHubCombatTab={
+    prepare(){tab=random();return tab;},
+    started(){owned=true;try{sessionStorage.setItem(key,tab);}catch{}return send('presence');},
+    clear, heartbeat:()=>send('presence'), get owned(){return owned;}
+  };
+  // A new Hub page renews presence immediately, cancelling the departure grace.
+  // Background tab throttling is tolerated by the server-side 30-minute fallback.
+  if(owned)send('presence');
+  setInterval(()=>send('presence'),15000);
+  addEventListener('pageshow',()=>send('presence'));
+  addEventListener('pagehide',()=>{if(owned&&token)send('depart');});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)send('presence');});
+})();
