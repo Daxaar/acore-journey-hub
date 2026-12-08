@@ -1,6 +1,6 @@
 # Combat Dashboard
 
-Combat Dashboard lives in Journey Hub and uses the optional AzerothCore module mod-combat-monitor. Enable it independently for each realm. Keep the exporter and archive paths private to that realm.
+Combat Dashboard lives in Journey Hub and uses the optional AzerothCore module [mod-combat-monitor](https://github.com/Daxaar/mod-combat-monitor) (currently a private repository; GitHub access is required). Enable it independently for each realm. Keep the exporter and archive paths private to that realm.
 
 Create a local combat-dashboard.json in the Hub installation with an enabled flag set to true and directory set to the absolute host-visible exporter directory. The worldserver and Hub must see the same directory. The Hub service account needs read access to telemetry and permission to create control leases there. Use a single Hub writer per exporter. The feature is disabled when this configuration is absent. UI and API configuration for a deployment can be tested from the host's loopback address.
 
