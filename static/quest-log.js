@@ -13,10 +13,10 @@ const state = {name:/^[A-Za-z]{2,12}$/.test(url.get('name') || '') ? url.get('na
   list:null,detail:null,listRequest:0,detailRequest:0,listController:null,detailController:null};
 let groupConfig=null,groupToken=null,watchedNames=[],groupBusy=false,watchView=url.get('roster')==='watch';
 function node(tag,text,cls) { const n=document.createElement(tag); if (text!=null) n.textContent=text; if(cls) n.className=cls; return n; }
-let partyController, partyRequest=0, partyQuestId=null, partyResult=null, partyError='', partyAnchor=null, partyPinned=false, partyHideTimer;
+let partyController, partyRequest=0, partyQuestId=null, partyResult=null, partyError='', partyAnchor=null, partyPinned=false, partyHideTimer, partyShowTimer;
 const partyTooltip=$('quest-party-tooltip');
 function hideParty() {
-  clearTimeout(partyHideTimer);partyTooltip.hidden=true;partyTooltip.classList.remove('chain-hover');partyPinned=false;
+  clearTimeout(partyHideTimer);clearTimeout(partyShowTimer);partyTooltip.hidden=true;partyTooltip.classList.remove('chain-hover');partyPinned=false;
   partyAnchor?.removeAttribute('aria-describedby');partyAnchor=null;
 }
 function positionParty() {
@@ -54,16 +54,22 @@ function renderParty() {
   positionParty();
 }
 function showParty(anchor,pinned=false) {
-  clearTimeout(partyHideTimer);partyAnchor?.removeAttribute('aria-describedby');partyAnchor=anchor;
+  clearTimeout(partyHideTimer);clearTimeout(partyShowTimer);partyAnchor?.removeAttribute('aria-describedby');partyAnchor=anchor;
   const id=Number(anchor.dataset.questId||state.selected);
   if(anchor.dataset.chainNode==='true'){const result=window.QuestChain?.party(id);if(result){partyController?.abort();++partyRequest;partyQuestId=id;partyResult=result;partyError='';}}
   else if(id!==partyQuestId||partyResult?.chain)loadParty(id);
   partyPinned=pinned;partyTooltip.classList.toggle('chain-hover',anchor.dataset.chainNode==='true'&&!pinned);anchor.setAttribute('aria-describedby','quest-party-tooltip');partyTooltip.hidden=false;renderParty();
 }
 function attachParty(anchor,click=false,hoverTarget=anchor) {
-  hoverTarget.addEventListener('mouseenter',()=>showParty(anchor,partyPinned&&partyAnchor===anchor));
-  hoverTarget.addEventListener('mouseleave',()=>{if(!partyPinned)partyHideTimer=setTimeout(hideParty,150);});
-  anchor.addEventListener('focus',()=>{if(hoverTarget===anchor||anchor.matches(':focus-visible'))showParty(anchor);});
+  const chain=anchor.dataset.chainNode==='true';
+  hoverTarget.addEventListener('mouseenter',()=>{
+    if(!chain){showParty(anchor,partyPinned&&partyAnchor===anchor);return;}
+    if(partyAnchor!==anchor)hideParty();
+    clearTimeout(partyHideTimer);clearTimeout(partyShowTimer);
+    partyShowTimer=setTimeout(()=>{if(anchor.isConnected&&hoverTarget.matches(':hover'))showParty(anchor);},350);
+  });
+  hoverTarget.addEventListener('mouseleave',()=>{clearTimeout(partyShowTimer);if(!partyPinned)partyHideTimer=setTimeout(hideParty,150);});
+  anchor.addEventListener('focus',()=>{if(chain?anchor.matches(':focus-visible'):hoverTarget===anchor||anchor.matches(':focus-visible'))showParty(anchor);});
   anchor.addEventListener('blur',()=>{if(!partyPinned)hideParty();});
   if(click)anchor.addEventListener('click',()=>{if(partyPinned&&partyAnchor===anchor)hideParty();else showParty(anchor,true);});
 }
