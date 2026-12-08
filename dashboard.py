@@ -60,6 +60,7 @@ from item_tooltips import ItemTooltipProvider
 from training import TrainingProvider
 from quest_log import QuestLogProvider
 from quest_chain import QuestChainProvider
+from realm_capabilities import RealmCapabilities
 from journal import JournalStore, JournalConflict, MAX_REQUEST
 from observed_changes import ObservedChanges
 from activity_history import ActivityHistory, EVENT_KINDS
@@ -366,6 +367,7 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
     journal = journal or JournalStore()
     combat_logs = CombatLogStore()
     combat_dashboard = CombatDashboard(ROOT)
+    capabilities = RealmCapabilities(ROOT, bot_monitor, transaction_monitoring, combat_dashboard)
     combat_dashboard_lock = threading.Lock()
     combat_admin = CombatAdminSessions(ROOT / 'combat-admin-sessions.sqlite3', port)
     identity = ServerIdentity()
@@ -574,7 +576,9 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
             if not self.allowed():
                 return
             path = urlsplit(self.path).path
-            if path.startswith('/api/combat-dashboard/'):
+            if path == '/api/capabilities':
+                self.json_response(200,capabilities.get())
+            elif path.startswith('/api/combat-dashboard/'):
                 route = path.removeprefix('/api/combat-dashboard/')
                 try:
                     result = combat_dashboard.read(route)

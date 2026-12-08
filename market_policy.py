@@ -10,6 +10,7 @@ from pathlib import Path
 import sqlite3
 from statistics import median
 import tempfile
+import stat
 import time
 
 from anniversary_market import fallback_prices
@@ -22,12 +23,13 @@ HISTORY_WINDOW = 30 * 24 * HOUR
 MAX_OVERRIDES = 50_000
 
 
-def replace_file(path, body):
+def replace_file(path, body, mode=0o600):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
         temp = Path(output.name)
         try:
             output.write(body)
             output.flush()
+            os.fchmod(output.fileno(), mode)
             os.fsync(output.fileno())
             temp.replace(path)
         finally:
@@ -82,7 +84,8 @@ def local_catalogue(prices, reader, allow_unstackable=False):
     return result
 
 
-def generate(mode, output, freshness_hours=3, now=None, reader=read_inventory_sql, allowed_items=None):
+def generate(mode, output, freshness_hours=3, now=None, reader=read_inventory_sql, allowed_items=None, price_file_mode=0o600):
+    if price_file_mode not in (0o600,0o640,0o644):raise ValueError("Invalid generated price-file permissions.")
     now = int(time.time()*1000) if now is None else now
     output.mkdir(parents=True, exist_ok=True)
     status = output/'status.json'
@@ -132,8 +135,11 @@ def generate(mode, output, freshness_hours=3, now=None, reader=read_inventory_sq
     if not (history/f'{digest}.csv').exists():
         replace_file(history/f'{digest}.csv',body)
     target = output/'prices.csv'
+    if target.is_symlink():raise ValueError('Refusing a symlinked generated price file.')
     if not target.exists() or target.read_bytes()!=body:
-        replace_file(target,body)
+        replace_file(target,body,price_file_mode)
+    elif stat.S_IMODE(target.stat().st_mode)!=price_file_mode:
+        target.chmod(price_file_mode)
     result = {'mode':selected,'last_good_snapshot':stamp,'generated_at':now,'items':len(prices),'sha256':digest,
               'anniversary_items':len(anniversary_ids),'anniversary_ids':sorted(anniversary_ids)}
     replace_file(status,json.dumps(result).encode())
