@@ -34,11 +34,12 @@ function renderParty() {
     partyTooltip.append(node('strong',partyResult.title),node('div',partyResult.group.name+' · Quest status'));
     if(partyResult.allowed_classes?.length)partyTooltip.append(node('p','Class quest · '+partyResult.allowed_classes.join(', ')+' only','quest-party-restriction'));
     const labels={...states,missing:'Not in quest log · No recorded hand-in',not_found:'Character not found',ineligible_class:'Ineligible · '+partyResult.allowed_classes?.join(', ')+' only'};
-    const characters=partyResult.characters.filter(c=>!c.state.startsWith('ineligible'));
+    const characters=partyResult.chain?partyResult.characters:partyResult.characters.filter(c=>!c.state.startsWith('ineligible'));
     if(!characters.length)partyTooltip.append(node('p',watchView?(partyResult.characters.length?'No eligible characters in Playerbot Watch.':'No playerbots watched. Add characters to Playerbot Watch on the Dashboard.'):'No eligible characters in this group.'));
     for(const c of characters) {
       const row=node('div',null,'quest-party-member'), description=node('span',labels[c.state]||'Unknown saved status','party-state '+c.state);
       row.append(node('b',c.name+(c.level!=null?' · Level '+c.level+' '+(classes[c.class]||''):'')),description);
+      if(c.availability&&c.availability!=='not_applicable')row.append(node('small',c.availability==='candidate'?'Possible next quest · known gates met':c.availability==='blocked'?'Unavailable · '+c.reasons.join('; '):'Availability unknown · '+c.reasons.join('; ')));
       if(c.previously_completed&&c.state!=='completed')row.append(node('small','Also handed in previously'));
       partyTooltip.append(row);
     }
@@ -49,7 +50,8 @@ function renderParty() {
 function showParty(anchor,pinned=false) {
   clearTimeout(partyHideTimer);partyAnchor?.removeAttribute('aria-describedby');partyAnchor=anchor;
   const id=Number(anchor.dataset.questId||state.selected);
-  if(id!==partyQuestId)loadParty(id);
+  if(anchor.dataset.chainNode==='true'){const result=window.QuestChain?.party(id);if(result){partyController?.abort();++partyRequest;partyQuestId=id;partyResult=result;partyError='';}}
+  else if(id!==partyQuestId||partyResult?.chain)loadParty(id);
   partyPinned=pinned;anchor.setAttribute('aria-describedby','quest-party-tooltip');partyTooltip.hidden=false;renderParty();
 }
 function attachParty(anchor,click=false,hoverTarget=anchor) {
@@ -121,7 +123,7 @@ function updateControls() {
   document.querySelectorAll('#quest-shortcuts button').forEach(b=>b.classList.toggle('active',b.textContent.toLowerCase()===state.name.toLowerCase()));
 }
 function clearDetail(message='Select a quest to read its story.') {
-  hideRewardTooltip();state.detail=null; $('quest-detail').setAttribute('aria-busy','false'); $('quest-detail').replaceChildren(node('p',message,'quest-detail-empty')); $('quest-selection').textContent='Select a quest from the journal';
+  hideRewardTooltip();window.QuestChain?.clear();state.detail=null; $('quest-detail').setAttribute('aria-busy','false'); $('quest-detail').replaceChildren(node('p',message,'quest-detail-empty')); $('quest-selection').textContent='Select a quest from the journal';
 }
 function renderList() {
   const result=state.list, container=$('quest-list');container.replaceChildren();
@@ -148,8 +150,8 @@ function renderList() {
     attachParty(button,false,text);
   }
 }
-function selectQuest(id) {
-  state.selected=id;saveURL();
+function selectQuest(id,fromChain=false) {
+  state.chainSelection=fromChain;state.selected=id;saveURL();
   document.querySelectorAll('.quest-entry').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.questId)===id)));
   loadDetail();
 }
@@ -256,20 +258,20 @@ async function loadDetail() {
   const controller=new AbortController();state.detailController=controller;
   const key=context(),id=state.selected,prior=state.detail;
   if(partyQuestId!==id)loadParty(id);
-  if(!prior || prior.quests[0].id!==id) clearDetail('Opening the quest…');
+  if(!prior || prior.quests[0].id!==id) {if(state.chainSelection){$('quest-detail').replaceChildren(node('p','Opening the quest…','quest-detail-empty'));}else clearDetail('Opening the quest…');}
   $('quest-detail').setAttribute('aria-busy','true');
   const timeout=setTimeout(()=>controller.abort(),15000);
   try {
-    const params=new URLSearchParams({mode:state.mode,id});if(state.classId)params.set('class',state.classId);if(state.mode!=='all')params.set('name',state.name);
+    const detailMode=state.chainSelection?'all':state.mode;const params=new URLSearchParams({mode:detailMode,id});if(state.classId&&!state.chainSelection)params.set('class',state.classId);if(detailMode!=='all')params.set('name',state.name);
     const response=await fetch('/api/quest?'+params,{cache:'no-store',signal:controller.signal});const payload=await response.json();
     if(request!==state.detailRequest||key!==context())return;
     if(!response.ok||!payload.ok)throw new Error(payload.error||'Quest details unavailable.');
-    state.detail=payload.result;renderDetail(state.detail);error('');
+    state.detail=payload.result;renderDetail(state.detail);window.QuestChain?.selected(id);error('');
   }catch(e) {if(request===state.detailRequest&&key===context())error((e.name==='AbortError'?'Quest detail request timed out.':e.message)+(state.detail?' Showing the previous successful quest details.':''));}
   finally {clearTimeout(timeout);if(request===state.detailRequest)$('quest-detail').setAttribute('aria-busy','false');}
 }
 async function loadList(reset=false) {
-  resetParty();
+  resetParty();state.chainSelection=false;window.QuestChain?.refresh();
   if(state.mode!=='all'&&!state.name){
     ++state.listRequest;++state.detailRequest;state.listController?.abort();state.detailController?.abort();state.list=null;state.selected=null;
     updateControls();saveURL();error('');clearDetail(watchView?'Add characters to Playerbot Watch on the Dashboard.':'Enter a character name or create a group on the Dashboard.');

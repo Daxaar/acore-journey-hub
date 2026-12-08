@@ -59,6 +59,7 @@ from professions import SkillsProvider
 from item_tooltips import ItemTooltipProvider
 from training import TrainingProvider
 from quest_log import QuestLogProvider
+from quest_chain import QuestChainProvider
 from journal import JournalStore, JournalConflict, MAX_REQUEST
 from observed_changes import ObservedChanges
 from activity_history import ActivityHistory, EVENT_KINDS
@@ -328,6 +329,8 @@ ASSETS.update({
     '/skills-ui.js': ('skills-ui.js', 'text/javascript; charset=utf-8'),
     '/quest-log': ('quest-log.html', 'text/html; charset=utf-8'),
     '/quest-log.js': ('quest-log.js', 'text/javascript; charset=utf-8'),
+    '/quest-chain.js': ('quest-chain.js', 'text/javascript; charset=utf-8'),
+    '/quest-chain.css': ('quest-chain.css', 'text/css; charset=utf-8'),
     '/quest-log.css': ('quest-log.css', 'text/css; charset=utf-8'),
     '/quest-horde.svg': ('quest-horde.svg', 'image/svg+xml'),
     '/quest-alliance.svg': ('quest-alliance.svg', 'image/svg+xml'),
@@ -357,6 +360,7 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
     bot_monitor = BotMonitor(classes=CLASSES,races=RACES)
     training = TrainingProvider()
     quest_log = QuestLogProvider(objectives)
+    quest_chain = QuestChainProvider()
     models = ClientModels()
     client_maps = ClientMapTiles()
     journal = journal or JournalStore()
@@ -662,6 +666,22 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                     self.json_response(200, models.get(appearance,equipment,parameters.get('weapon_mode',['melee'])[0]))
                 except ValueError:
                     self.json_response(400, {'available': False, 'pending': False})
+            elif path == '/api/quest-chain':
+                try:
+                    params=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+                    if 'id' not in params or set(params)-{'id','roster','name','refresh'} or any(len(v)!=1 for v in params.values()):
+                        raise ValueError('Provide one quest ID and roster.')
+                    roster=params.get('roster',['group'])[0]
+                    if roster not in ('group','watch','character'):raise ValueError('Invalid roster.')
+                    with cache.lock:
+                        group=cache.groups.selected()
+                        names=([params.get('name',[''])[0]] if roster=='character' else list(cache.bots)
+                               if roster=='watch' else list(group['members']) if group else [])
+                    result=quest_chain.get(int(params['id'][0]),names,params.get('refresh',['0'])[0]=='1')
+                    self.json_response(200,{'ok':True,'result':result})
+                except ValueError as exc:self.json_response(400,{'ok':False,'error':str(exc)})
+                except LookupError as exc:self.json_response(404,{'ok':False,'error':str(exc)})
+                except DatabaseError as exc:self.json_response(503,{'ok':False,'error':str(exc)})
             elif path == '/api/quest-party':
                 try:
                     params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)

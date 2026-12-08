@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Quest Log · AzerothCore Journey Hub</title><link rel="icon" href="/emblem.svg">
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/quest-log.css">
-<script src="/wowhead.js" defer></script><script src="/item-tooltip.js" defer></script><script src="/appearance.js"></script><script src="/quest-log.js" defer></script></head>
+<script src="/wowhead.js" defer></script><script src="/item-tooltip.js" defer></script><script src="/appearance.js"></script><script src="/quest-log.js" defer></script><script src="/quest-chain.js" defer></script><link rel="stylesheet" href="/quest-chain.css"></head>
 <body><header class="topbar">
     <a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44">
       <span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
@@ -56,6 +56,9 @@ Completed history records hand-ins, without historical counters or reward choice
 <div class="quest-pages"><aside class="quest-index" aria-label="Quest list"><div id="quest-list" aria-live="polite"><p class="quest-list-empty">Opening the journal…</p></div>
 <nav class="quest-pagination" aria-label="Quest result pages"><button id="quest-prev" type="button">← Previous</button><span id="quest-page" role="status"></span><button id="quest-next" type="button">Next →</button></nav></aside>
 <article id="quest-detail" class="quest-parchment" aria-label="Selected quest details" tabindex="0"><p class="quest-detail-empty">Select a quest to read its story.</p></article></div>
-<footer class="quest-window-footer"><span id="quest-selection">Select a quest from the journal</span><a href="/">Back to comparison</a></footer>
+<section id="quest-chain-panel" class="quest-chain-panel" hidden aria-label="Quest chain">
+<header class="chain-toolbar"><h2>Quest Chain</h2><span id="chain-summary" role="status"></span><label>Progress <select id="chain-roster"><option value="group">Selected group</option><option value="watch">Playerbot Watch</option><option value="character">Individual character</option></select></label><input id="chain-character" aria-label="Character name" list="quest-character-options" maxlength="12" hidden><button id="chain-character-apply" type="button" hidden>Show</button><button id="chain-minus" type="button" aria-label="Zoom out">−</button><button id="chain-plus" type="button" aria-label="Zoom in">+</button><button id="chain-fit" type="button">Fit</button><button id="chain-close" type="button">Close</button></header>
+<div class="chain-legend"><span>━━ Required hand-in</span><span>┈┈ Orange: active · grey: suggested · blue: breadcrumb · purple: condition</span><span>⊘ Exclusive</span><span>AND · all</span><span>OR · any</span></div>
+<div id="chain-board" class="chain-board" aria-label="Quest graph; drag empty space to pan"><div id="chain-graph" class="chain-graph"></div></div><div class="chain-legend"><span>✓ Handed in</span><span>◆ Ready</span><span>◐ In progress</span><span>○ Not started</span><span>🔒 Blocked</span><span>? Unknown</span><span>✦ Possible next</span></div><p id="chain-warning" class="chain-warning"></p><details><summary>Accessible quest list</summary><div id="chain-accessible"></div></details></section><footer class="quest-window-footer"><span id="quest-selection">Select a quest from the journal</span><a href="/">Back to comparison</a></footer>
 </section><footer class="page-footer"><span>FOR THE STORY. FOR THE BAND.</span><span>Saved quest data · No gameplay actions</span></footer></main>
 <div id="quest-party-tooltip" class="quest-party-tooltip" role="tooltip" hidden></div><div id="reward-item-tooltip" class="game-item-tooltip" role="tooltip" hidden></div></body></html>
