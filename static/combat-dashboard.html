@@ -33,7 +33,7 @@
 <label>Online character<select id="character"></select></label>
 <label>Watch scope<select id="scope"><option value="character">Character</option><option value="group">Party or raid</option></select></label>
 <label>Capture name <input class="capture-name" id="capture-name" maxlength="100" placeholder="Optional"></label>
-<button id="start" disabled>Start monitoring</button><button id="stop" disabled>Stop monitoring</button> <button type="button" id="pause-display" disabled aria-pressed="false">Pause display</button><small id="pause-note" role="status"></small>
+<label>Inactivity timeout (minutes)<input id="idle-timeout" type="number" min="0" max="1440" step="1" value="30" title="0 disables the combat inactivity timeout"></label><button id="start" disabled>Start monitoring</button><button id="stop" disabled>Stop monitoring</button> <button type="button" id="pause-display" disabled aria-pressed="false">Pause display</button><small id="pause-note" role="status"></small>
 </div>
 <p id="status" role="status">Loading online characters…</p>
 <p id="replay-banner" hidden><strong id="replay-caption"></strong> <button type="button" id="clear-replay-target" hidden>Show all targets</button> <button type="button" id="exit-replay">Back to current capture</button></p>

@@ -41,7 +41,8 @@ class QuestLogTests(unittest.TestCase):
         p.party_status(group,413);sql=calls[0]
         for clause in ['CONSISTENT SNAPSHOT, READ ONLY','MAX_EXECUTION_TIME=3000','LIMIT 10','s.quest=413','r.quest=413','0x4173746572']:
             self.assertIn(clause,sql)
-        self.assertNotIn('r.active=',sql)
+        self.assertIn('r.active=1',sql)
+        self.assertIn('previously_rewarded',sql)
         for value in [0,-1,'413',True,2147483648]:
             with self.assertRaises(ValueError):p.party_status(group,value)
         with self.assertRaises(ValueError):p.party_status({**group,'members':['Aster;DROP']},413)

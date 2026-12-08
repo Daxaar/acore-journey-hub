@@ -57,7 +57,8 @@ class CombatDashboard:
 
     def read(self, route):
         if route == 'status':
-            return {'enabled': self.enabled, 'error': None if self.enabled else self.error}
+            return {'enabled': self.enabled, 'error': None if self.enabled else self.error,
+                    'active': self.recorder.status() if self.enabled else None}
         if not self.enabled:
             raise LookupError(self.error)
         if route == 'online':
@@ -113,20 +114,24 @@ class CombatDashboard:
         if route != 'watch':
             raise LookupError('Unknown combat route.')
         action = payload.get('action')
-        name = payload.pop('name', None)
         if action == 'start':
-            if self.recorder.current:
-                raise ValueError('A recording is already active.')
+            name = payload.get('name')
+            tab, idle = payload.get('tab'), payload.get('idle_minutes', 30)
             if not isinstance(name, str) or not 0 < len(name.strip()) <= 160:
                 raise ValueError('Invalid recording name.')
-            self.monitor.control(payload)
-            try:
-                self.recorder.start(payload['guid'], name.strip())
-            except (ValueError, OSError, sqlite3.Error):
-                self.monitor.control({'action': 'stop'})
-                raise
-        elif action == 'stop':
-            self.recorder.stop(payload)
+            if not isinstance(tab, str) or not re.fullmatch(r'[a-f0-9]{32}', tab):
+                raise ValueError('Reload the Hub tab before starting monitoring.')
+            if type(idle) is not int or not 0 <= idle <= 1440:
+                raise ValueError('Inactivity timeout must be 0 to 1440 minutes.')
+            active = self.recorder.start(payload.get('guid'), name.strip(), payload.get('scope'), tab, idle)
+            return {'ok': True, 'active': active}
+        if action in ('presence', 'depart'):
+            tab, page = payload.get('tab'), payload.get('page')
+            if not all(isinstance(value, str) and re.fullmatch(r'[a-f0-9]{32}', value) for value in (tab, page)):
+                raise ValueError('Invalid Hub tab presence.')
+            return {'ok': True, 'active': self.recorder.presence(tab, page, action == 'depart')}
+        if action == 'stop':
+            self.recorder.stop({'action': 'stop'})
         else:
-            self.monitor.control(payload)
+            raise ValueError('Choose Start monitoring or Stop monitoring.')
         return {'ok': True}

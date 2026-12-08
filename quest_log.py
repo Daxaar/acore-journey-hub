@@ -7,6 +7,7 @@ import threading
 import time
 
 from mysql_access import CONTAINER, DatabaseError, name_filter
+from connection import mysql_command, database_sql, database_environment
 from armory import ITEM_TOOLTIP_FIELDS
 
 ROOT = Path(__file__).resolve().parent
@@ -155,10 +156,9 @@ COMMIT;
 
 
 def read_quests(sql):
-    command = ['docker','exec','-i',CONTAINER,'sh','-c',
-        'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --user=root --default-character-set=utf8mb4 --batch --raw --skip-column-names --connect-timeout=3']
+    command = mysql_command()
     try:
-        result = subprocess.run(command,input=sql,capture_output=True,text=True,encoding='utf-8',timeout=12)
+        result = subprocess.run(command,input=database_sql(sql),env=database_environment(),capture_output=True,text=True,encoding='utf-8',timeout=12)
         if result.returncode or len(result.stdout)>2000000: raise ValueError('Read failed')
         rows = [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
         if not rows or rows[0] != {'kind':'meta','read_only':1}: raise ValueError('Read-only session unconfirmed')
@@ -210,8 +210,8 @@ SELECT JSON_OBJECT('kind','restriction','title',q.LogTitle,'class_mask',COALESCE
 FROM acore_world.quest_template q LEFT JOIN acore_world.quest_template_addon a ON a.ID=q.ID
 WHERE q.ID={quest_id} LIMIT 1;
 SELECT JSON_OBJECT('kind','party_status','name',c.name,'level',c.level,'class',c.class,
-'status',s.status,'rewarded',EXISTS(SELECT 1 FROM acore_characters.character_queststatus_rewarded r
-WHERE r.guid=c.guid AND r.quest={quest_id}))
+'status',s.status,'previously_rewarded',EXISTS(SELECT 1 FROM acore_characters.character_queststatus_rewarded h WHERE h.guid=c.guid AND h.quest={quest_id}),'rewarded',EXISTS(SELECT 1 FROM acore_characters.character_queststatus_rewarded r
+WHERE r.guid=c.guid AND r.quest={quest_id} AND r.active=1))
 FROM acore_characters.characters c
 LEFT JOIN acore_characters.character_queststatus s ON s.guid=c.guid AND s.quest={quest_id}
 WHERE {selected} LIMIT {limit};
@@ -233,7 +233,7 @@ COMMIT;
             characters.append({'name': row['name'] if row else name,
                 'level': row.get('level') if row else None, 'class': row.get('class') if row else None,
                 'state': state,
-                'previously_completed': bool(row and row.get('rewarded'))})
+                'previously_completed': bool(row and (row.get('previously_rewarded') or row.get('rewarded')))})
         return {'group': {'id':group['id'], 'name':group['name']}, 'quest_id':quest_id,
                 'title':restriction.get('title') or f'Quest #{quest_id}',
                 'allowed_classes':allowed_classes, 'characters':characters}
