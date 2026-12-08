@@ -16,13 +16,19 @@ function node(tag,text,cls) { const n=document.createElement(tag); if (text!=nul
 let partyController, partyRequest=0, partyQuestId=null, partyResult=null, partyError='', partyAnchor=null, partyPinned=false, partyHideTimer;
 const partyTooltip=$('quest-party-tooltip');
 function hideParty() {
-  clearTimeout(partyHideTimer);partyTooltip.hidden=true;partyPinned=false;
+  clearTimeout(partyHideTimer);partyTooltip.hidden=true;partyTooltip.classList.remove('chain-hover');partyPinned=false;
   partyAnchor?.removeAttribute('aria-describedby');partyAnchor=null;
 }
 function positionParty() {
   if(!partyAnchor||partyTooltip.hidden)return;
   const box=partyAnchor.getBoundingClientRect(), tip=partyTooltip.getBoundingClientRect();
   const beside=box.right+tip.width+14<=innerWidth;
+  if(partyAnchor.dataset.chainNode==='true'){
+    const left=box.left-tip.width-8>=0;
+    const x=beside?box.right+6:left?box.left-tip.width-6:Math.max(8,Math.min(box.left,innerWidth-tip.width-8));
+    const y=beside||left?box.top:box.bottom+tip.height+8<=innerHeight?box.bottom+6:box.top-tip.height-6;
+    partyTooltip.style.left=x+'px';partyTooltip.style.top=Math.max(8,Math.min(y,innerHeight-tip.height-8))+'px';return;
+  }
   partyTooltip.style.left=Math.max(8,Math.min(beside?box.right+6:box.left,innerWidth-tip.width-8))+'px';
   partyTooltip.style.top=Math.max(8,Math.min(beside?box.top:box.bottom+6,innerHeight-tip.height-8))+'px';
 }
@@ -52,7 +58,7 @@ function showParty(anchor,pinned=false) {
   const id=Number(anchor.dataset.questId||state.selected);
   if(anchor.dataset.chainNode==='true'){const result=window.QuestChain?.party(id);if(result){partyController?.abort();++partyRequest;partyQuestId=id;partyResult=result;partyError='';}}
   else if(id!==partyQuestId||partyResult?.chain)loadParty(id);
-  partyPinned=pinned;anchor.setAttribute('aria-describedby','quest-party-tooltip');partyTooltip.hidden=false;renderParty();
+  partyPinned=pinned;partyTooltip.classList.toggle('chain-hover',anchor.dataset.chainNode==='true'&&!pinned);anchor.setAttribute('aria-describedby','quest-party-tooltip');partyTooltip.hidden=false;renderParty();
 }
 function attachParty(anchor,click=false,hoverTarget=anchor) {
   hoverTarget.addEventListener('mouseenter',()=>showParty(anchor,partyPinned&&partyAnchor===anchor));

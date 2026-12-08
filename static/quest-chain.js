@@ -5,6 +5,10 @@
   const marks={ready:'◆',active:'◐',completed:'✓',failed:'!',unknown:'?',missing:'○'}, labels={ready:'Ready to hand in',active:'In progress',completed:'Handed in',failed:'Failed',unknown:'Unknown',missing:'Not started'};
   let data=null, selectedId=null, open=false, serial=0, controller=null, scale=1, x=0,y=0, width=1,height=1, drag=null, contextKey='', known=false;
   const roster=$('chain-roster'), name=$('chain-character'), apply=$('chain-character-apply');
+  const dockHome=panel.parentNode,dockBefore=panel.nextElementSibling,toolbar=panel.querySelector('.chain-toolbar');
+  const layoutButton=$('chain-layout'), layoutKey='journey-hub-quest-chain-layout';
+  let floating=true,windowDrag=null,windowPosition=null;
+  try{floating=localStorage.getItem(layoutKey)!=='docked';}catch{}
   const preferred=new Map(),reqKindsForGate=new Set(['required','active']);
   const svgNS='http://www.w3.org/2000/svg';
   function svg(tag,attrs){const e=document.createElementNS(svgNS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);return e;}
@@ -110,9 +114,41 @@
     warning.textContent=[data.truncated?'Large chain: showing up to 200 nearby quests. Select another node to explore its neighbourhood.':null,cycles?'Cyclic relationships grouped in the same layer.':null,data.progression_realm?'Individual Progression restrictions are not fully evaluated.':null,'Saved progress only. Possible next is not guaranteed availability.'].filter(Boolean).join(' ');
     highlight();describeSelection();if(resetView)fit();
   }
+  function clampWindow(){
+    if(!floating||panel.hidden)return;
+    const box=panel.getBoundingClientRect(), maxX=Math.max(8,innerWidth-box.width-8),maxY=Math.max(8,innerHeight-box.height-8);
+    const pos=windowPosition||{x:Math.max(8,(innerWidth-box.width)/2),y:Math.max(8,(innerHeight-box.height)/2)};
+    windowPosition={x:Math.max(8,Math.min(maxX,pos.x)),y:Math.max(8,Math.min(maxY,pos.y))};
+    panel.style.left=windowPosition.x+'px';panel.style.top=windowPosition.y+'px';
+  }
+  function setLayout(popup,remember=false,preserve=true){
+    const oldWidth=board.clientWidth,oldHeight=board.clientHeight;
+    floating=popup;
+    if(floating){
+      document.body.append(panel);panel.classList.add('chain-floating');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','false');
+      clampWindow();
+    }else{
+      dockHome.insertBefore(panel,dockBefore);panel.classList.remove('chain-floating');panel.removeAttribute('role');panel.removeAttribute('aria-modal');
+      for(const prop of ['left','top','width','height'])panel.style.removeProperty(prop);
+    }
+    layoutButton.textContent=floating?'Dock below':'Open in window';
+    if(remember){try{localStorage.setItem(layoutKey,floating?'popup':'docked');}catch{}}
+    if(preserve&&open&&oldWidth&&oldHeight){x+=(board.clientWidth-oldWidth)/2;y+=(board.clientHeight-oldHeight)/2;transform();}
+  }
+  function closePanel(){
+    open=false;panel.hidden=true;hideParty();const button=$('quest-chain-button');button?.setAttribute('aria-expanded','false');button?.focus({preventScroll:true});
+  }
+  toolbar.addEventListener('pointerdown',e=>{
+    if(!floating||e.button!==0||e.target.closest('button,input,select,label'))return;
+    const box=panel.getBoundingClientRect();windowDrag={x:e.clientX-box.left,y:e.clientY-box.top};toolbar.setPointerCapture(e.pointerId);hideParty();
+  });
+  toolbar.addEventListener('pointermove',e=>{if(windowDrag){windowPosition={x:e.clientX-windowDrag.x,y:e.clientY-windowDrag.y};clampWindow();}});
+  toolbar.addEventListener('pointerup',()=>windowDrag=null);toolbar.addEventListener('pointercancel',()=>windowDrag=null);
+  addEventListener('resize',clampWindow);
+  layoutButton.onclick=()=>{hideParty();setLayout(!floating,true);if(!floating)panel.scrollIntoView({block:'nearest'});};
   function toggleButton(){
     let b=$('quest-chain-button');if(!b){b=node('button','Quest Chain','quest-party-button');b.id='quest-chain-button';b.type='button';const anchor=$('quest-detail').querySelector('.quest-party-button');if(anchor)anchor.after(b);else $('quest-detail').append(b);}
-    b.onclick=()=>{open=!open;panel.hidden=!open;b.setAttribute('aria-expanded',String(open));if(open){render();panel.scrollIntoView({block:'nearest'});}};
+    b.onclick=()=>{open=!open;panel.hidden=!open;b.setAttribute('aria-expanded',String(open));if(open){setLayout(floating,false,false);render();if(!floating)panel.scrollIntoView({block:'nearest'});}else hideParty();};
     b.textContent='Quest Chain';b.hidden=!known;b.setAttribute('aria-expanded',String(open));if(!known){panel.hidden=true;open=false;}
   }
   function rosterKey(){return roster.value+'|'+(roster.value==='character'?name.value.trim().toLowerCase():selectedGroup()?.id||'');}
@@ -123,7 +159,7 @@
     if(force)params.set('refresh','1');
     summary.textContent='Loading quest relationships…';
     try{const response=await fetch('/api/quest-chain?'+params,{cache:'no-store',signal:controller.signal});const result=await response.json();if(current!==serial||state.selected!==id)return;if(!response.ok||!result.ok)throw Error(result.error||'Quest chain unavailable.');
-      data=result.result;known=data.has_chain;selectedId=state.selected||id;toggleButton();if(open){panel.hidden=false;render(resetView);}else describeSelection();
+      data=result.result;known=data.has_chain;selectedId=state.selected||id;toggleButton();if(open){panel.hidden=false;setLayout(floating,false,false);render(resetView);}else describeSelection();
     }catch(e){if(current!==serial||e.name==='AbortError')return;known=false;summary.textContent='Quest chain unavailable';warning.textContent=e.message;toggleButton();let b=$('quest-chain-button');if(b){b.hidden=false;b.textContent='Quest Chain unavailable';b.onclick=()=>{b.textContent='Quest Chain';request(id,true,true);};}}
   }
   function selected(id){
@@ -136,7 +172,7 @@
   roster.onchange=()=>{preferred.set('roster',roster.value);name.hidden=apply.hidden=roster.value!=='character';if(roster.value==='character'){name.value=name.value||state.name;apply.focus();}else if(selectedId)request(selectedId,false)};
   apply.onclick=()=>{if(selectedId)request(selectedId,false)};
   name.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();apply.click();}};
-  $('chain-minus').onclick=()=>zoom(1/1.2);$('chain-plus').onclick=()=>zoom(1.2);$('chain-fit').onclick=fit;$('chain-close').onclick=()=>{open=false;panel.hidden=true;$('quest-chain-button')?.setAttribute('aria-expanded','false');};
+  $('chain-minus').onclick=()=>zoom(1/1.2);$('chain-plus').onclick=()=>zoom(1.2);$('chain-fit').onclick=fit;$('chain-close').onclick=closePanel;
   board.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;drag=[e.clientX-x,e.clientY-y];board.setPointerCapture(e.pointerId);});
   board.addEventListener('pointermove',e=>{if(drag){x=e.clientX-drag[0];y=e.clientY-drag[1];transform();}});
   board.addEventListener('pointerup',()=>drag=null);board.addEventListener('pointercancel',()=>drag=null);
