@@ -57,8 +57,8 @@ def cycle(config, root, log):
             raise ValueError('Invalid publishing policy.')
         output = Path(policy['output']).expanduser()
         allowed,price_mode=publishing_options(policy)
-        result = generate(mode, output, policy['freshness_hours'], allowed_items=allowed, price_file_mode=price_mode)
-        log.info('Publisher status: %s', {key:value for key,value in result.items() if key!='anniversary_ids'})
+        result = generate(mode, output, policy['freshness_hours'], allowed_items=allowed, price_file_mode=price_mode, crafted=policy.get('crafted_bags'))
+        log.info('Publisher status: %s', {key:value for key,value in result.items() if key not in ('anniversary_ids','crafted_details')})
         try:
             snapshot = sample_analytics(output, policy.get('bot_ids', []))
             if snapshot:
