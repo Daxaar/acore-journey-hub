@@ -84,7 +84,7 @@ def get_market_preview(search, reader=read_inventory_sql):
         raise DatabaseError('Local market history is unavailable.') from error
 
     rows = [dict(row) for row in rows]
-    published, anniversary_ids = {}, None
+    published, anniversary_ids, crafted = {}, None, {}
     directory = os.environ.get('JOURNEY_HUB_MARKET_PRICE_DIR')
     if directory:
         try:
@@ -94,6 +94,7 @@ def get_market_preview(search, reader=read_inventory_sql):
             published = dict(tuple(map(int,line.split(','))) for line in raw.decode('ascii').splitlines())
             if manifest.get('sha256') == hashlib.sha256(raw).hexdigest():
                 anniversary_ids = set(manifest.get('anniversary_ids', []))
+                crafted = manifest.get('crafted_details', {})
         except (OSError, ValueError, TypeError):
             pass
     seen = {row['item_id'] for row in rows}
@@ -106,6 +107,12 @@ def get_market_preview(search, reader=read_inventory_sql):
             rows.append(dict(item_id=item,name=name,proposal=None,ask=None,median=None,
                              listed=None,vol24=None,sure24=None))
 
+    if search:
+        present={r['item_id'] for r in rows}
+        for key, detail in crafted.items():
+            if len(rows)>=40:break
+            if int(key) not in present and (search.casefold() in detail['name'].casefold() or search==key):
+                rows.append(dict(item_id=int(key),name=detail['name'],proposal=None,ask=None,median=None,listed=None,vol24=None,sure24=None))
     local = {}
     local_error = False
     def safe_read(sql):
@@ -147,7 +154,9 @@ def get_market_preview(search, reader=read_inventory_sql):
         published_price = published.get(row['item_id'])
         source = ('Unknown' if anniversary_ids is None else
                   'Anniversary' if row['item_id'] in anniversary_ids else 'Forever') if published_price else None
-        result.append(dict(row, local=item, proposed=proposal,
+        detail=crafted.get(str(row['item_id']))
+        if detail:source='Crafted estimate' if detail['observed'] is None else 'Crafting cost floor'
+        result.append(dict(row, local=item, proposed=proposal, crafted=detail,
                            published_price=published_price, price_source=source,
                            last_sold_at=sale_at, last_sold_price=sale_price))
     if not search:

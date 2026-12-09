@@ -22,6 +22,7 @@ def sample_analytics(output, owners, reader=read_inventory_sql, now=None):
     if manifest.get('sha256') != hashlib.sha256(body).hexdigest():
         return None
     anniversary = set(manifest.get('anniversary_ids', []))
+    crafted = {int(i) for i in manifest.get('crafted_details', {})}
     prices = [tuple(map(int,line.split(','))) for line in body.decode('ascii').splitlines()]
     if not prices or len(prices)>50000 or any(not 0<item<=4294967295 or not 0<price<=4294967295 for item,price in prices):
         raise ValueError('Invalid published prices.')
@@ -42,7 +43,7 @@ def sample_analytics(output, owners, reader=read_inventory_sql, now=None):
         data['total'] += count
         if item in by_item:
             data['covered'] += count
-            if buyout == by_item[item]*stack:
+            if buyout == by_item[item]*stack and item not in crafted:
                 data['anniversary' if item in anniversary else 'forever'] += count
     with closing(connect(data_root().resolve())) as db, db:
         db.execute("""CREATE TABLE IF NOT EXISTS auction_analytics (

@@ -55,7 +55,8 @@ async function refreshMarket() {
       link.textContent = (item.local?.name || item.name) + ' (#' + item.item_id + ')';
       row.insertCell().append(link);
       for (const value of [item.ask, item.median, item.listed, item.vol24, item.sure24, item.last_sold_price, item.last_sold_at ? new Date(item.last_sold_at).toLocaleString() : null, item.local?.ask, item.proposed, item.published_price, item.price_source]) {
-        row.insertCell().textContent = value == null ? '-' : value.toLocaleString();
+        const cell = row.insertCell(); cell.textContent = value == null ? '-' : value.toLocaleString();
+        if (value === item.price_source && item.crafted) { const c=item.crafted; cell.title = `Materials: ${Math.round(c.materials).toLocaleString()} copper; margin ×${c.margin}; recipe ×${c.scarcity.toFixed(2)}; cooldown ×${c.cooldown.toFixed(2)}`; }
       }
     }
   } catch (error) {

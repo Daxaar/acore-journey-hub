@@ -84,7 +84,7 @@ def local_catalogue(prices, reader, allow_unstackable=False):
     return result
 
 
-def generate(mode, output, freshness_hours=3, now=None, reader=read_inventory_sql, allowed_items=None, price_file_mode=0o600):
+def generate(mode, output, freshness_hours=3, now=None, reader=read_inventory_sql, allowed_items=None, price_file_mode=0o600, crafted=None):
     if price_file_mode not in (0o600,0o640,0o644):raise ValueError("Invalid generated price-file permissions.")
     now = int(time.time()*1000) if now is None else now
     output.mkdir(parents=True, exist_ok=True)
@@ -126,6 +126,16 @@ def generate(mode, output, freshness_hours=3, now=None, reader=read_inventory_sq
                 if source=='anniversary':
                     anniversary_ids.append(item)
                 break
+    crafted_details = {}
+    if crafted:
+        from crafted_pricing import calculate
+        for item, detail in calculate(crafted['metadata'], prices, reader, allowed_items, crafted.get('bot_ids', []), crafted.get('cooldowns')).items():
+            observed = prices.get(item)
+            value = detail['value'] if observed is None else max(observed, detail['materials'])
+            if value != observed:
+                prices[item] = value
+                if item in anniversary_ids: anniversary_ids.remove(item)
+                crafted_details[str(item)] = dict(detail, published=value, observed=observed)
     if not prices or len(prices)>MAX_OVERRIDES:
         raise ValueError('No safe price set was generated. The last file is retained.')
     body = ''.join(f'{item},{price}\n' for item,price in sorted(prices.items())).encode()
@@ -141,7 +151,7 @@ def generate(mode, output, freshness_hours=3, now=None, reader=read_inventory_sq
     elif stat.S_IMODE(target.stat().st_mode)!=price_file_mode:
         target.chmod(price_file_mode)
     result = {'mode':selected,'last_good_snapshot':stamp,'generated_at':now,'items':len(prices),'sha256':digest,
-              'anniversary_items':len(anniversary_ids),'anniversary_ids':sorted(anniversary_ids)}
+              'anniversary_items':len(anniversary_ids),'anniversary_ids':sorted(anniversary_ids),'crafted_items':len(crafted_details),'crafted_details':crafted_details}
     replace_file(status,json.dumps(result).encode())
     return result
 
