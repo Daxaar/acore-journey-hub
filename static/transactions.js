@@ -3,6 +3,7 @@
 const $=id=>document.getElementById(id);
 const labels={mail_sent_observed:'Mail sent observed',vendor_purchase:'Vendor purchase',vendor_sale_observed:'Vendor sale observed',loot:'Item loot',loot_money:'Money loot',listing_observed:'AH listing',sale_settlement_observed:'Sale settlement observed',expiration_observed:'Expiration observed',removal_observed:'Removal observed'};
 let page=1,version=0,current=null,sessionToken="",monitoringVersion=0,characterRoster=[],rosterVersion=0,appliedFilters=null,exporting=false,sortColumn='time',sortDirection='desc';
+const groupMembers=new Map();
 function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 function money(value){const n=Number(value);return Math.floor(n/10000)+'g '+Math.floor(n%10000/100)+'s '+n%100+'c';}
 function coinMoney(value){
@@ -136,7 +137,9 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape')hideTooltip(
 function renderCharacterOptions(){
  const previous=$('character').value;
  $('character').replaceChildren(new Option('All recorded activity',''));
+ const members=groupMembers.get($('group').value);
  for(const character of characterRoster){
+  if(members&&!members.has(character.name.toLowerCase()))continue;
   if(!character.monitored&&!$('include-historical').checked)continue;
   const option=el('option',character.name+(character.monitored?'':' (historical)'));
   option.value=character.guid;$('character').append(option);
@@ -162,6 +165,7 @@ async function loadRoster(){
  }
  if(!$('participant-list').children.length)$('participant-list').append(el('p','No other recorded participants.'));
 }
+$('group').addEventListener('change',renderCharacterOptions);
 $('include-historical').addEventListener('change',()=>{if(renderCharacterOptions()){page=1;load();}});
 async function loadMonitoring(){
  const token=++monitoringVersion;
@@ -266,7 +270,7 @@ async function setup(){
  try{
   const response=await fetch('/api/session'),session=await response.json();
   sessionToken=session.token;
-  for(const group of session.groups.groups){const option=el('option',group.name);option.value=group.id;$('group').append(option);}
+  for(const group of session.groups.groups){groupMembers.set(group.id,new Set(group.members.map(name=>name.toLowerCase())));const option=el('option',group.name);option.value=group.id;$('group').append(option);}
   $('group').value=session.groups.selected||'';
   await loadRoster();
  }catch(error){$('error').textContent='Group filters unavailable. '+error.message;$('error').hidden=false;}

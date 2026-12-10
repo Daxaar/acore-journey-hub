@@ -1,3 +1,8 @@
+## v0.1.24 - Transactions roster (2026-12-10)
+
+- Load transaction participants through indexed actor and counterparty lookups while retaining read-only database access.
+- Filter the character picker by the selected group and preserve the historical-participants toggle.
+
 ## v0.1.22 - Shared realm Hub (2026-12-08)
 
 - Detect optional server capabilities from local exporter configuration and readable ledger tables; retain a single set of navigation templates.
