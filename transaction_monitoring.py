@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import tempfile
 from armory import read_inventory_sql
+from mysql_access import DatabaseError
 from transactions import PREFIX
 
 class TransactionMonitoring:
@@ -50,16 +51,25 @@ COMMIT;
     def participants(self):
         selected=self.enabled()
         ids=','.join(map(str,sorted(selected))) or '0'
-        rows=self.reader(PREFIX+f"""
+        try:
+            rows=self.reader(PREFIX+f"""
+WITH actors AS (
+    SELECT DISTINCT actor_guid AS guid FROM acore_characters.transaction_journal WHERE actor_guid > 0
+), counterparties AS (
+    SELECT DISTINCT counterparty_guid AS guid FROM acore_characters.transaction_journal WHERE counterparty_guid > 0
+)
 SELECT JSON_OBJECT('guid',c.guid,'name',c.name,'level',c.level,'class',c.class,
-'has_history',EXISTS(SELECT 1 FROM acore_characters.transaction_journal WHERE actor_guid=c.guid OR counterparty_guid=c.guid),
-'as_counterparty',EXISTS(SELECT 1 FROM acore_characters.transaction_journal WHERE counterparty_guid=c.guid))
+'has_history',IF(a.guid IS NOT NULL OR p.guid IS NOT NULL,1,0),
+'as_counterparty',IF(p.guid IS NOT NULL,1,0))
 FROM acore_characters.characters c
-WHERE c.guid IN ({ids})
-OR EXISTS(SELECT 1 FROM acore_characters.transaction_journal WHERE actor_guid=c.guid OR counterparty_guid=c.guid)
+LEFT JOIN actors a ON a.guid=c.guid
+LEFT JOIN counterparties p ON p.guid=c.guid
+WHERE c.guid IN ({ids}) OR a.guid IS NOT NULL OR p.guid IS NOT NULL
 ORDER BY c.name;
 COMMIT;
 """)
+        except DatabaseError as exc:
+            raise DatabaseError('Transaction character history is unavailable.') from exc
         return [{**row,'monitored':int(row['guid']) in selected} for row in rows]
 
     def update(self,guid,enabled):
