@@ -115,9 +115,9 @@ class CombatDashboard:
             raise LookupError('Unknown combat route.')
         action = payload.get('action')
         if action == 'start':
-            name = payload.get('name')
+            name = payload.get('name', '')
             tab, idle = payload.get('tab'), payload.get('idle_minutes', 30)
-            if not isinstance(name, str) or not 0 < len(name.strip()) <= 160:
+            if not isinstance(name, str) or len(name.strip()) > 160:
                 raise ValueError('Invalid recording name.')
             if not isinstance(tab, str) or not re.fullmatch(r'[a-f0-9]{32}', tab):
                 raise ValueError('Reload the Hub tab before starting monitoring.')

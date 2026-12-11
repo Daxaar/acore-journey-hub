@@ -23,8 +23,12 @@ class CaptureArchive:
                 PRIMARY KEY (recording_id, seq)
             );
             """)
-            if 'stop_reason' not in {row[1] for row in db.execute('PRAGMA table_info(recording)')}:
-                db.execute('ALTER TABLE recording ADD COLUMN stop_reason TEXT')
+            columns = {row[1] for row in db.execute('PRAGMA table_info(recording)')}
+            for name, sql_type in (('stop_reason', 'TEXT'), ('ended', 'INTEGER'),
+                                   ('segments', 'TEXT'), ('dropped', 'INTEGER'),
+                                   ('sequence_missing', 'INTEGER')):
+                if name not in columns:
+                    db.execute(f'ALTER TABLE recording ADD COLUMN {name} {sql_type}')
             db.execute("UPDATE recording SET state='recent',partial=1,stop_reason='Hub restarted' WHERE state='active'")
 
     def list(self):
@@ -39,7 +43,24 @@ class CaptureArchive:
     def get(self, key):
         with closing(sqlite3.connect(self.path)) as db:
             row = db.execute('SELECT data FROM capture WHERE id=?', (key,)).fetchone()
-        return json.loads(row[0]) if row else None
+        return self._export(json.loads(row[0])) if row else None
+
+    @staticmethod
+    def _export(entry):
+        fields = {}
+        for event in entry['events']:
+            fields.setdefault(event['type'], set()).update(
+                name for name, value in event.items() if value is not None)
+        entry.update(schema_version=2, telemetry_fields_observed={
+            kind: sorted(names) for kind, names in sorted(fields.items())
+        })
+        entry.setdefault('started_ms', None)
+        entry.setdefault('ended_ms', None)
+        entry.setdefault('dropped_events', None)
+        entry.setdefault('sequence_missing_events', None)
+        entry.setdefault('segments', None)
+        entry.setdefault('stop_reason', None)
+        return entry
 
     def save(self, entry):
         label = entry.get('label')
@@ -67,18 +88,20 @@ class CaptureArchive:
             db.execute('INSERT INTO recording(id,started,label) VALUES(?,?,?)',
                        (key, started, label))
 
-    def append_recording(self, key, events, partial):
+    def append_recording(self, key, events, partial, dropped=None, missing=None):
         with closing(sqlite3.connect(self.path)) as db, db:
             db.executemany('INSERT OR IGNORE INTO recording_event VALUES(?,?,?)',
                            ((key, event['seq'], json.dumps(event, separators=(',', ':')))
                             for event in events))
-            if partial:
-                db.execute('UPDATE recording SET partial=1 WHERE id=?', (key,))
+            db.execute('''UPDATE recording SET partial=MAX(partial,?),
+                          dropped=COALESCE(dropped+?,dropped,?),
+                          sequence_missing=COALESCE(sequence_missing+?,sequence_missing,?)
+                          WHERE id=?''', (partial, dropped, dropped, missing, missing, key))
 
-    def finish_recording(self, key, partial=False, reason=None):
+    def finish_recording(self, key, partial=False, reason=None, ended=None):
         with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("""UPDATE recording SET state='recent',partial=MAX(partial,?),stop_reason=?
-                          WHERE id=? AND state='active'""", (partial, reason, key))
+            db.execute("""UPDATE recording SET state='recent',partial=MAX(partial,?),stop_reason=?,ended=?
+                          WHERE id=? AND state='active'""", (partial, reason, ended, key))
 
     def recordings(self):
         with closing(sqlite3.connect(self.path)) as db:
@@ -90,13 +113,19 @@ class CaptureArchive:
 
     def recording(self, key):
         with closing(sqlite3.connect(self.path)) as db:
-            row = db.execute("""SELECT started,label,partial,stop_reason FROM recording
+            row = db.execute("""SELECT started,label,partial,stop_reason,ended,segments,dropped,sequence_missing
+                                FROM recording
                                 WHERE id=? AND state IN ('recent','saved')""", (key,)).fetchone()
             if not row:
                 return None
             events = [json.loads(data) for (data,) in db.execute("""
                 SELECT data FROM recording_event WHERE recording_id=? ORDER BY seq""", (key,))]
-        return dict(time=row[0], label=row[1], partial=bool(row[2]), stop_reason=row[3], events=events)
+        started, label, partial, reason, ended, segments, dropped, missing = row
+        return self._export(dict(time=started, label=label, partial=bool(partial),
+                                 stop_reason=reason, started_ms=started, ended_ms=ended,
+                                 segments=json.loads(segments) if segments else None,
+                                 dropped_events=dropped, sequence_missing_events=missing,
+                                 events=events))
 
     def promote(self, key):
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -144,19 +173,29 @@ class CaptureArchive:
             entry = self.recording(key) if len(key) == 32 else self.get(key)
             if entry is None or not entry['events']:
                 raise ValueError('A selected recording is empty or unavailable.')
-            entries.append(entry)
-        anchors = {event['watch_guid'] for entry in entries for event in entry['events']
+            entries.append((key, entry))
+        anchors = {event['watch_guid'] for _, entry in entries for event in entry['events']
                    if event.get('watch_guid')}
         if len(anchors) > 1:
             raise ValueError('Choose recordings of the same watched character.')
-        entries.sort(key=lambda entry: min(event['utc_ms'] for event in entry['events']))
-        partial = any(entry['partial'] for entry in entries)
+        entries.sort(key=lambda pair: (min(event['utc_ms'] for event in pair[1]['events']),
+                                       pair[1]['time'], pair[0]))
+        partial = any(entry['partial'] for _, entry in entries)
         events = {}
         previous_end = None
-        for entry in entries:
+        segments = []
+        for source_id, entry in entries:
             start = min(event['utc_ms'] for event in entry['events'])
             end = max(event['utc_ms'] for event in entry['events'])
             partial |= previous_end is not None and start > previous_end + 2000
+            segments.append(dict(id=source_id, started_ms=entry['started_ms'],
+                                 ended_ms=entry['ended_ms'], first_event_ms=start, last_event_ms=end,
+                                 partial=entry['partial'], stop_reason=entry['stop_reason'],
+                                 dropped_events=entry['dropped_events'],
+                                 sequence_missing_events=entry['sequence_missing_events'],
+                                 gap_before_ms=max(0, start - previous_end) if previous_end is not None else None,
+                                 overlaps_prior=previous_end is not None and start <= previous_end,
+                                 segments=entry['segments']))
             previous_end = max(previous_end or end, end)
             for event in entry['events']:
                 identity = (event['utc_ms'], event.get('seq'),
@@ -165,8 +204,11 @@ class CaptureArchive:
         ordered = sorted(events.values(), key=lambda event: (event['utc_ms'], event.get('seq') or 0))
         key = uuid.uuid4().hex
         with closing(sqlite3.connect(self.path)) as db, db:
-            db.execute("INSERT INTO recording(id,started,label,partial,state) VALUES(?,?,?,?,'saved')",
-                       (key, entries[0]['time'], label.strip(), partial))
+            db.execute("INSERT INTO recording(id,started,label,partial,state,ended,segments) VALUES(?,?,?,?,'saved',?,?)",
+                       (key, entries[0][1]['time'], label.strip(), partial,
+                        max(segment['ended_ms'] for segment in segments)
+                        if all(segment['ended_ms'] is not None for segment in segments) else None,
+                        json.dumps(segments, separators=(',', ':'))))
             db.executemany('INSERT INTO recording_event VALUES(?,?,?)',
                            ((key, seq, json.dumps(event, separators=(',', ':')))
                             for seq, event in enumerate(ordered, 1)))

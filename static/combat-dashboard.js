@@ -572,6 +572,20 @@ async function loadArchive(){
   archived=(await result.json()).captures;
   recordings=(await streamed.json()).recordings;
 }
+byId('download-capture').onclick=()=>{
+  const entry=selectedCapture();
+  if(!entry)return;
+  const label=entry.label.replace(/[^a-zA-Z0-9_-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,80)||'combat-capture';
+  const date=new Date(entry.time).toISOString().slice(0,10);
+  const url=URL.createObjectURL(new Blob([JSON.stringify(entry)],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=label+'-'+date+'.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
 byId('save-capture').onclick=async()=>{
   const entry=selectedCapture();
   const value=byId('saved-capture').value;
@@ -839,6 +853,7 @@ byId('saved-capture').onchange=async(preserveSelection=false)=>{
   const token=++archiveToken;
   replayTarget=null;
   archiveSelected=null;
+  byId('download-capture').disabled=true;
   byId('rename-capture').disabled=byId('delete-capture').disabled=true;
   const streamed=value.startsWith('recording:');
   const key=streamed?value.slice(10):value.slice(8);
@@ -865,6 +880,7 @@ byId('saved-capture').onchange=async(preserveSelection=false)=>{
     bossSelect.add(new Option(boss.name+' / '+boss.dungeon+' / '+time+' s',index));
   });
   byId('replay-encounter-control').hidden=!replayEncounters.length;
+  byId('download-capture').disabled=!entry;
   byId('rename-capture').disabled=byId('delete-capture').disabled=!entry;
   syncReplayRange();
 };
@@ -933,16 +949,19 @@ async function readLatest() {
 async function capture(selection){
   const batch=await readLatest();
   if(active!==selection||!batch.boot_ms)return;
+  if(batch.watch_guid!==selection.guid)return;
   if(baselineBoot&&batch.boot_ms!==baselineBoot){
-    status('Worldserver restarted. Waiting for the Hub recorder to finalize.');
-    return;
+    if(selection.hasSample)return; // The Hub confirms and reports a restart.
+    lastSequence=batch.sequence_before||0;
+    droppedBaseline=batch.dropped||0;
   }
   baselineBoot=batch.boot_ms;
-  if(batch.watch_guid!==selection.guid)return;
+  if(!selection.hasSample && !batch.events.some(event=>event.utc_ms>=selection.started))return;
+  selection.hasSample=true;
   if(batch.dropped>droppedBaseline)pendingGap=true;
   let meterChanged=false, threatChanged=false;
   for(const event of batch.events){
-    if(event.seq<=lastSequence||event.watch_guid!==selection.guid)continue;
+    if(event.seq<=lastSequence||event.watch_guid!==selection.guid||event.utc_ms<selection.started)continue;
     if(lastSequence&&event.seq>lastSequence+1)pendingGap=true;
     lastSequence=event.seq;
     if(event.type==='effective_heal'&&!event.amount)continue;
@@ -1031,7 +1050,7 @@ function attachCapture(info, baseline, label, resumed=false){
     renderMeter();drawTimeline();
     for(const field of Object.keys(totals))byId(field).textContent='0';
     byId('events').replaceChildren();
-    status(resumed?'Recording reconnected · live meters from now; full recording on Hub.':'Monitoring '+label);
+    status(resumed?'Recording reconnected · live meters from now; full recording on Hub.':'Monitoring '+info.label);
     clearInterval(timer);
     timer=setInterval(async()=>{
       if(busy||reading||active!==current)return;
@@ -1065,7 +1084,7 @@ start.onclick=async()=>{
     const selection={guid:Number(character.value),scope:scope.value};
     const baseline=await readLatest();
     const label=character.selectedOptions[0].textContent;
-    const captureName=byId('capture-name').value.trim()||label+' / '+scope.selectedOptions[0].textContent;
+    const captureName=byId('capture-name').value.trim();
     const idle=Number(idleInput.value);
     if(idleInput.value===''||!Number.isInteger(idle)||idle<0||idle>1440)throw Error('Enter 0–1440 minutes; 0 disables the inactivity timeout.');
     const tab=window.JourneyHubCombatTab?.prepare();

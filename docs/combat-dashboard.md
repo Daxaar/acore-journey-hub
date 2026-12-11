@@ -40,3 +40,33 @@ export JOURNEY_HUB_GUILD_TAX_ADMIN_KEY_FILE="$HOME/.config/journey-hub/guild-tax
 ```
 
 Start the Hub from that environment, or set the variable in its persistent service configuration. Alternatively, use the private `.guild-tax-admin.json` in the Hub installation with `key_file` set to the absolute path of the key file; preserve any existing Guild Tax `config` field. Restrict the private settings and key files to the Hub service account (mode 0600). Read the key locally when needed and enter it in the Management key field. Never include either private file in source control or distribute the key with a release.
+
+## JSON export schema version 2
+
+Choose a saved capture and select **Download JSON**. The export preserves the original event list, with capture timing, integrity and provenance alongside it. Timestamps are UTC epoch milliseconds. Historical browser captures keep their original `time` and `partial` fields, with unavailable timing and integrity details set to null. Browser-only files retain their original format until saved on the Hub.
+
+- `started_ms`, `ended_ms`, `partial` and `stop_reason` describe the known recording lifecycle.
+- `dropped_events` is the observed increase in the exporter's bounded-queue drop counter. `sequence_missing_events` counts holes in the sequence seen by the Hub. These signals are distinct and can overlap. Null means the archive lacks a measurement. Neither counter measures time spent between health samples.
+- `segments` contains source IDs, event bounds, observed gaps or overlapping bounds and available source integrity fields for new merges. Older merges lack provenance. Gaps compare event bounds and may include quiet gameplay. The merge keeps one copy of identical events. Legacy origins cannot disambiguate genuinely identical events.
+- `telemetry_fields_observed` lists non-null event keys by event type. This describes the returned events. Individual records may omit keys. A present zero remains zero.
+- With exporter schema 1.4, `health_sample.party_sample` adds health, mana when applicable, active power and percentages, alive/combat state and race/class/level. The existing health percentage remains in `amount` (basis points). Resource values use raw core units. An alive-state transition can be inferred across samples. Explicit resurrection and out-of-combat gaps between samples are unavailable.
+- Where packet detail is visible to the watched client, `ability_heal` adds total, overhealing, periodic and self-heal fields. Its existing `amount` is effective healing. Count either the application stream (`effective_heal`, `damage_observed`) or the matching ability detail stream for a given analysis. Summing the streams can double count. Packet visibility limits attribution.
+- Assigned bot roles, decision context, talents, gear, stats, aura changes, reliably classified creatures and encounter boundaries, detailed damage outcomes and failed healing casts still need validated source hooks. Existing GUID fields identify individual units. Some spell names can be resolved from the Hub's existing spell metadata by ID.
+
+### Playerbot decision context
+
+A low-cost option is an opt-in diagnostic at the successful heal action boundary. It could attach action/trigger identifiers already present in memory, target health and an explicitly assigned healer snapshot when available. A nearby combat sample can support an inference about healer availability, with sampling time and uncertainty recorded. The confidence is weaker than a direct decision hook. Scope and profile any Playerbot hook separately before implementing it. Continuous strategy tracing is disproportionate for this question.
+
+### Opening party snapshots
+
+Exporter 1.5 emits a `party_snapshot` event for each online member at the start of a Hub recording, at most one member per existing 250 ms update. Snapshot events use the same bounded queue and writer as combat events. Capture starts immediately. A member can be missed if offline, the session ends early, or the queue rejects its snapshot. The Hub recording ID binds these events to the originating watch, and lease renewal keeps the same ID. Gear changes, talent swaps, aura changes and joins after the opening pass do not trigger another snapshot.
+
+- `source_name` and `source_unit` identify the member. `control_type` uses Playerbots' runtime classification. AddClass bots, self-bots and unclassified bots have distinct labels. Without Playerbots, visibly connected clients can still be identified and headless sessions remain unknown.
+- `assigned_role` reflects exactly one tank, healer or damage bit in the stored group role mask. A missing or ambiguous role is null. Combat strategies are a separate list and never substitute for a group assignment.
+- `items` lists equipped slot, item ID, quality, raw item level and effective level including quality/level adjustments. `average_equipped_item_level` averages raw item level over occupied equipment slots.
+- Talent IDs and tree-point totals describe the active spec. Stats include all primary attributes, armor and selected combat rating bonuses. Auras include spell ID, stack count and caster GUID, capped at 128 per member with a truncation flag.
+- The snapshot uses in-memory player and bot objects. It adds no queries, synchronous file writes or extra sampling ticks. Exporter 1.4 and older can continue normal telemetry with a tokenized watch but will not produce snapshots. Existing captures never gain historical metadata retroactively.
+
+### Automatic capture names
+
+Leave Capture name blank to use the watched character and the dungeon's short name, such as **Pin RFK** or **Pin WC**. The exporter reports the current instance from the existing online roster. When dungeon information is unavailable, the default is the character name plus Party or Solo. Custom names and existing recordings keep their labels.
