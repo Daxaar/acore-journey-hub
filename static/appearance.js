@@ -91,3 +91,44 @@
   function initialise(){ready.then(apply).catch(()=>{ /* Existing navigation remains usable on unexpected transport failure. */ });}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initialise,{once:true});else initialise();
 })();
+
+(() => {
+  function initialise() {
+    const subtitle = document.querySelector('.topbar .brand small');
+    if (!subtitle) return;
+
+    const realm = document.createElement('small');
+    realm.className = 'brand-realm';
+    realm.textContent = 'Realm loading…';
+    subtitle.after(realm);
+    const connection = document.getElementById('server-identity');
+
+    function show(element, text) {
+      if (element && element.textContent !== text) element.textContent = text;
+    }
+
+    async function refresh() {
+      try {
+        const response = await fetch('/api/server-identity', {cache: 'no-store'});
+        if (!response.ok) throw new Error('Identity unavailable');
+        const data = await response.json();
+        show(realm, data.realm || 'Realm unavailable');
+        const version = data.hub_version && data.hub_version !== 'unknown'
+          ? 'v' + data.hub_version : 'version unavailable';
+        show(connection, `Host: ${data.host || 'unavailable'} · Hub ${version}`);
+      } catch {
+        show(realm, 'Realm unavailable');
+        show(connection, 'Host unavailable');
+      }
+    }
+
+    refresh();
+    setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initialise, {once: true});
+  } else {
+    initialise();
+  }
+})();

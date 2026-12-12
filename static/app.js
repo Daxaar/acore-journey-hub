@@ -811,17 +811,3 @@ $('watch-note-form').addEventListener('submit',async event=>{
   } finally {clearTimeout(timeout);watchNoteBusy=false;controls.forEach(n=>n.disabled=false);}
 });
 loadSession().catch(() => {}).finally(refresh);
-
-async function loadServerIdentity() {
-  const label = document.getElementById('server-identity');
-  try {
-    const response = await fetch('/api/server-identity', {cache: 'no-store'});
-    if (!response.ok) throw new Error('Identity unavailable');
-    const data = await response.json();
-    label.textContent = `${data.realm} · Host: ${data.host} · Hub ${data.hub_version === 'unknown' ? 'version unavailable' : 'v' + data.hub_version}`;
-  } catch (_) {
-    label.textContent = 'Realm / host unavailable';
-  }
-}
-loadServerIdentity();
-setInterval(() => { if (!document.hidden) loadServerIdentity(); }, 60000);
