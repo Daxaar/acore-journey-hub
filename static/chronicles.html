@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Azeroth Chronicles · Journey Hub</title><link rel="icon" href="/emblem.svg">
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/chronicles.css">
+<script src="/appearance.js"></script><script src="/wowhead.js" defer></script><script src="/chronicles.js" defer></script></head>
+<body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
+<div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
+<nav class="page-nav" aria-label="Pages">
+      <a class="page-switch" href="/">Dashboard</a>
+      <a class="page-switch" href="/armory">Armory</a>
+      <a class="page-switch" href="/gear-planner">Gear Planner</a>
+      <a class="page-switch" href="/inventory">Inventory</a>
+      <a class="page-switch" href="/quest-log">Quest log</a>
+      <a class="page-switch" href="/training">What’s Training</a>
+      <a class="page-switch" href="/professions">Professions</a>
+      <a class="page-switch" href="/auctions">Auction House</a>
+      <a class="page-switch" href="/forever-auctions">Forever Auction House</a>
+      <a class="page-switch" href="/journal">Journal</a>
+      <a class="page-switch" href="/sql">SQL explorer</a>
+      <a class="page-switch" href="/combat-log">Combat Log</a>
+      <a class="page-switch" href="/transactions">Transactions</a>
+      <a class="page-switch" href="/mailbox">Mailbox</a>
+      <a class="page-switch" href="/live-world">Live World</a>
+      <a class="page-switch" href="/guild-tax">Guild Tax</a>
+      <a class="page-switch" href="/market-preview">Market Preview</a>
+      <a class="page-switch" href="/combat-dashboard">Combat Dashboard</a>
+      <a class="page-switch" href="/settings">Settings</a>
+    </nav></header>
+
+<main class="chronicles">
+  <div class="mast">
+    <div><small>AZEROTH CHRONICLES</small><h1>What shall we do today?</h1></div>
+    <form id="choose"><label for="hero">Character</label><input id="hero" required maxlength="12" list="roster" autocomplete="off"><datalist id="roster"></datalist><button>Open board</button></form>
+  </div>
+  <p id="notice" role="status">Choose a character to see their adventures.</p>
+  <section id="content" hidden>
+    <p id="summary"></p>
+    <h2>Adventure Board</h2>
+    <div id="cards"></div>
+    <h2>History</h2><p>Assisted records stay with the character. Only Player awards count towards points and completion.</p>
+    <ol id="history"></ol>
+  </section>
+</main></body></html>

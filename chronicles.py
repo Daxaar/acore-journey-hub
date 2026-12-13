@@ -1,0 +1,112 @@
+"""Chronicles R1. Read gameplay through the existing snapshot reader.
+The optional writer is a separate MySQL principal restricted to module pins.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+
+from armory import read_inventory_sql
+from mysql_access import DatabaseError
+
+PREFIX = """SET SESSION TRANSACTION READ ONLY;
+SET SESSION MAX_EXECUTION_TIME=2500;
+START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;
+SELECT JSON_OBJECT('kind','meta','read_only',@@SESSION.transaction_read_only);
+"""
+HEALTH = """h.touched BETWEEN UTC_TIMESTAMP() - INTERVAL 75 SECOND AND UTC_TIMESTAMP()
+ AND CASE d.kind WHEN 'boss' THEN h.bosses WHEN 'fish' THEN h.fishing ELSE h.exploration END"""
+
+
+def realm_id():
+    value = os.environ.get('CHRONICLES_REALM')
+    return int(value) if value in ('2', '3') else None
+
+
+def snapshot_sql(name, realm):
+    if not isinstance(name, str) or not re.fullmatch('[A-Za-z]{2,12}', name) or realm not in (2, 3):
+        raise ValueError('Enter a character name on this realm.')
+    label = '[azeroth-2]' if realm == 2 else 'Azeroth-3'
+    return PREFIX + f"""
+SELECT JSON_OBJECT('kind','character','guid',c.guid,'name',c.name,'realm',i.realm,
+ 'zone',c.zone,'level',c.level,'pin',p.id,'rev',COALESCE(p.rev,0),
+ 'last',h.touched,'running',COALESCE(h.touched BETWEEN UTC_TIMESTAMP() - INTERVAL 75 SECOND AND UTC_TIMESTAMP(),0))
+FROM acore_characters.characters c
+JOIN azeroth_chronicles.installation i ON i.realm={realm} AND i.version_no=1
+JOIN acore_auth.realmlist r ON r.id=1 AND r.name='{label}'
+LEFT JOIN azeroth_chronicles.pin p ON p.guid=c.guid
+LEFT JOIN azeroth_chronicles.health h ON h.singleton=1
+WHERE c.name='{name}' AND c.deleteDate IS NULL AND c.race IN(1,2,3,4,5,6,7,8,10,11) LIMIT 1;
+SELECT JSON_OBJECT('kind','card','id',d.id,'type',d.kind,'title',d.title,'text',d.objective,
+ 'goal',d.goal,'target',d.target,'minutes',d.minutes,'points',d.points,'amount',COALESCE(v.amount,0),
+ 'player',a.earned_utc,'assisted',b.earned_utc,'credited',COALESCE(a.points,0),
+ 'available',COALESCE(({HEALTH}),0))
+FROM acore_characters.characters c CROSS JOIN azeroth_chronicles.definition d
+LEFT JOIN azeroth_chronicles.health h ON h.singleton=1
+LEFT JOIN azeroth_chronicles.progress v ON v.guid=c.guid AND v.id=d.id AND v.tier='Player'
+LEFT JOIN azeroth_chronicles.award a ON a.guid=c.guid AND a.id=d.id AND a.tier='Player'
+LEFT JOIN azeroth_chronicles.award b ON b.guid=c.guid AND b.id=d.id AND b.tier='Assisted'
+WHERE c.name='{name}' AND c.deleteDate IS NULL ORDER BY d.id LIMIT 16;
+SELECT JSON_OBJECT('kind','location','id',l.definition_id,'label',l.label,'visited',v.guid IS NOT NULL)
+FROM acore_characters.characters c CROSS JOIN azeroth_chronicles.location l
+LEFT JOIN azeroth_chronicles.visit v ON v.guid=c.guid AND v.id=l.definition_id AND v.zone=l.zone
+WHERE c.name='{name}' AND c.deleteDate IS NULL ORDER BY l.definition_id,l.zone LIMIT 16;
+COMMIT;"""
+
+
+def board(name, reader=read_inventory_sql):
+    realm = realm_id()
+    if not realm:
+        raise DatabaseError('Chronicles is not configured for this realm.')
+    rows = reader(snapshot_sql(name, realm))
+    actor = next((r for r in rows if r['kind']=='character'), None)
+    if not actor or actor['realm'] != realm:
+        raise LookupError('Character or matching realm installation not found.')
+    cards, history = [], []
+    for row in rows:
+        if row['kind'] != 'card':
+            continue
+        if actor['running'] and not row['available'] and not (row['player'] or row['assisted']):
+            continue
+        row['locations'] = [p for p in rows if p['kind']=='location' and p['id']==row['id']]
+        for tier in ('player', 'assisted'):
+            if row[tier]:
+                history.append(dict(title=row['title'], tier=tier.title(), when=row[tier],
+                                    points=row['credited'] if tier=='player' else 0))
+        cards.append(row)
+    return dict(character=actor, cards=cards, points=sum(c['credited'] for c in cards),
+                completed=sum(bool(c['player']) for c in cards),
+                history=sorted(history, key=lambda h:h['when'], reverse=True),
+                canPin=bool(os.environ.get('CHRONICLES_PIN_DEFAULTS')))
+
+
+def set_pin(payload, reader=read_inventory_sql, run=subprocess.run):
+    if set(payload) != {'name','id','rev'} or any(type(payload[k]) is not int for k in ('id','rev')):
+        raise ValueError('Invalid pin request.')
+    data = board(payload['name'], reader)
+    actor, item, rev = data['character'], payload['id'], payload['rev']
+    if not actor['running'] or not data['canPin']:
+        raise ValueError('Pin changes are unavailable.')
+    if rev != actor['rev'] or rev < 0:
+        raise ValueError('Your pin changed. Refresh the board.')
+    if item and not any(c['id']==item and c['available'] for c in data['cards']):
+        raise ValueError('That adventure is unavailable.')
+    path = Path(os.environ['CHRONICLES_PIN_DEFAULTS'])
+    if not path.is_absolute() or not path.is_file() or path.stat().st_mode & 0o077:
+        raise DatabaseError('Pin writer is not configured securely.')
+    guid, realm = int(actor['guid']), int(actor['realm'])
+    value = item or 'NULL'
+    # Recheck the writer destination independently, inside the conditional write.
+    guard = f"SELECT 1 FROM installation WHERE realm={realm} AND version_no=1"
+    sql = (f"UPDATE pin SET id={value},rev=rev+1 WHERE guid={guid} AND rev={rev} AND EXISTS({guard})"
+           if rev else f"INSERT INTO pin(guid,id) SELECT {guid},{value} WHERE EXISTS({guard})")
+    try:
+        result = run(['mysql', f'--defaults-file={path}', '--batch', '--skip-column-names',
+                      '--connect-timeout=2', 'azeroth_chronicles'],
+                     input=sql+'; SELECT ROW_COUNT();', capture_output=True, text=True, timeout=4,
+                     env={'PATH':'/usr/bin:/bin','HOME':'/nonexistent'})
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DatabaseError('Pin not confirmed. Refresh the board.') from exc
+    if result.returncode or result.stdout.strip()!='1':
+        raise DatabaseError('Pin not confirmed. Refresh the board.')
+    return {'ok':True}

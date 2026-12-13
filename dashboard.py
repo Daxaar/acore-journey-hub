@@ -19,6 +19,7 @@ import hmac
 import os
 
 
+import chronicles
 from combat_dashboard import CombatDashboard
 from combat_admin import CombatAdminSessions
 
@@ -299,6 +300,9 @@ ASSETS.update({
     '/mailbox': ('mailbox.html', 'text/html; charset=utf-8'),
     '/mailbox.js': ('mailbox.js', 'text/javascript; charset=utf-8'),
     '/mailbox.css': ('mailbox.css', 'text/css; charset=utf-8'),
+    '/chronicles': ('chronicles.html', 'text/html; charset=utf-8'),
+    '/chronicles.js': ('chronicles.js', 'text/javascript; charset=utf-8'),
+    '/chronicles.css': ('chronicles.css', 'text/css; charset=utf-8'),
     '/guild-tax': ('guild-tax.html', 'text/html; charset=utf-8'),
     '/guild-tax.js': ('guild-tax.js', 'text/javascript; charset=utf-8'),
     '/transactions': ('transactions.html', 'text/html; charset=utf-8'),
@@ -466,6 +470,11 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                             return
                         result = combat_dashboard.write(route, payload)
                     self.json_response(200, result)
+                elif path == '/api/chronicles/pin':
+                    if not self.combat_local() and not combat_admin.authorized(combat_admin.cookie_token(self.headers.get('Cookie'))):
+                        self.json_response(403, {'error': 'Pin changes require local or authorised administrator access.'})
+                        return
+                    self.json_response(200, chronicles.set_pin(payload))
                 elif path == '/api/guild-tax/rate':
                     try:
                         count = save_rates(payload, current_guilds)
@@ -805,6 +814,18 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 except ValueError as exc:self.json_response(400,{'ok':False,'error':str(exc)})
                 except DatabaseError:self.json_response(503,{'ok':False,'error':'Guild membership is unavailable.'})
                 except (OSError,KeyError,TypeError):self.json_response(503,{'ok':False,'error':'Live snapshot unavailable or invalid.'})
+            elif path == '/api/chronicles':
+                try:
+                    params = parse_qs(urlsplit(self.path).query)
+                    if set(params) != {'name'} or len(params['name']) != 1:
+                        raise ValueError('Select a character.')
+                    self.json_response(200, chronicles.board(params['name'][0]))
+                except ValueError as exc:
+                    self.json_response(400, {'error': str(exc)})
+                except LookupError as exc:
+                    self.json_response(404, {'error': str(exc)})
+                except (DatabaseError, OSError):
+                    self.json_response(503, {'error': 'Chronicles is unavailable on this realm.'})
             elif path == '/api/guild-tax':
                 try:
                     params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)

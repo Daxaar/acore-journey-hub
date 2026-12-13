@@ -1,4 +1,5 @@
 """Realm-local optional feature discovery; no game mutations or secret exposure."""
+import os
 import json
 from pathlib import Path
 import threading
@@ -8,7 +9,7 @@ from armory import read_inventory_sql
 from connection import schema
 from mysql_access import DatabaseError
 
-FEATURES=('live-world','transactions','guild-tax','combat-dashboard')
+FEATURES=('chronicles','live-world','transactions','guild-tax','combat-dashboard')
 TABLES={'transactions':{'transaction_journal'},'guild-tax':{'guild_tax_attempt','guild_tax_deposit'}}
 SQL_PREFIX="""SET SESSION TRANSACTION READ ONLY;
 SET SESSION MAX_EXECUTION_TIME=3000;
@@ -67,6 +68,8 @@ class RealmCapabilities:
                 add(key,'available',True,'Required ledger tables are present.')
             else:
                 add(key,'unsupported',False,'Required server module ledger tables are unavailable.')
+        if os.environ.get('CHRONICLES_REALM') in ('2', '3'):
+            add('chronicles','configured',True,'Chronicles is configured. Check the board for current coverage.')
         combat_enabled=getattr(self.combat,'enabled',False) is True
         add('combat-dashboard','configured' if combat_enabled else 'unconfigured',combat_enabled,
             'Combat Monitor exporter configured.' if combat_enabled else 'Combat Monitor exporter is not configured.')

@@ -71,9 +71,16 @@
 
 // All realms share the same page templates. Optional server-module tabs are discovered locally.
 (() => {
-  const optional=new Set(['/live-world','/transactions','/guild-tax','/combat-dashboard']);
+  const optional=new Set(['/chronicles','/live-world','/transactions','/guild-tax','/combat-dashboard']);
   const ready=fetch('/api/capabilities',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('Capabilities unavailable');return r.json();});
   function apply(result){
+    const settings=document.querySelector('.page-nav a[href="/settings"]');
+    if(settings && result?.features?.chronicles?.visible && !document.querySelector('.page-nav a[href="/chronicles"]')){
+      const link=document.createElement('a');
+      link.href='/chronicles'; link.className='page-switch'; link.textContent='Chronicles';
+      if(location.pathname==='/chronicles')link.setAttribute('aria-current','page');
+      settings.before(link);
+    }
     for(const a of document.querySelectorAll('.page-nav a.page-switch')){
       const path=new URL(a.href,location.href).pathname;
       if(optional.has(path))a.hidden=result?.features?.[path.slice(1)]?.visible!==true;
