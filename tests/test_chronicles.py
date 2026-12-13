@@ -43,3 +43,19 @@ class TestChronicles(unittest.TestCase):
                 with self.assertRaises(ValueError): ch.set_pin({**request,**invalid},self.reader,run)
             self.actor['running']=False
             with self.assertRaises(ValueError): ch.set_pin(request,self.reader,run)
+
+    def test_docker_writer_uses_restricted_account(self):
+        marker = 'a'*64
+        def run(cmd, **kwargs):
+            self.assertEqual(cmd[:4], ['docker','exec','-i','chron-test-db'])
+            self.assertNotIn(marker, ' '.join(cmd))
+            self.assertNotIn('root', cmd[-1])
+            self.assertIn('--user=chronicles_pins', cmd[-1])
+            self.assertTrue(kwargs['input'].startswith(marker+'\nUPDATE pin'))
+            return SimpleNamespace(returncode=0, stdout='1')
+        with NamedTemporaryFile() as f, patch.dict('os.environ',{
+                'JOURNEY_HUB_CHRONICLES_REALM':'2','JOURNEY_HUB_DB_CONTAINER':'chron-test-db',
+                'JOURNEY_HUB_CHRONICLES_PIN_DOCKER':f.name}):
+            f.write(marker.encode())
+            f.flush()
+            self.assertTrue(ch.set_pin(dict(name='Pin',id=4,rev=3),self.reader,run)['ok'])

@@ -68,7 +68,7 @@ class RealmCapabilities:
                 add(key,'available',True,'Required ledger tables are present.')
             else:
                 add(key,'unsupported',False,'Required server module ledger tables are unavailable.')
-        if os.environ.get('CHRONICLES_REALM') in ('2', '3'):
+        if os.environ.get('JOURNEY_HUB_CHRONICLES_REALM', os.environ.get('CHRONICLES_REALM')) in ('2', '3'):
             add('chronicles','configured',True,'Chronicles is configured. Check the board for current coverage.')
         combat_enabled=getattr(self.combat,'enabled',False) is True
         add('combat-dashboard','configured' if combat_enabled else 'unconfigured',combat_enabled,

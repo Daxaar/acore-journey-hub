@@ -8,6 +8,7 @@ import subprocess
 
 from armory import read_inventory_sql
 from mysql_access import DatabaseError
+from deployment_config import container
 
 PREFIX = """SET SESSION TRANSACTION READ ONLY;
 SET SESSION MAX_EXECUTION_TIME=2500;
@@ -19,7 +20,7 @@ HEALTH = """h.touched BETWEEN UTC_TIMESTAMP() - INTERVAL 75 SECOND AND UTC_TIMES
 
 
 def realm_id():
-    value = os.environ.get('CHRONICLES_REALM')
+    value = os.environ.get('JOURNEY_HUB_CHRONICLES_REALM', os.environ.get('CHRONICLES_REALM'))
     return int(value) if value in ('2', '3') else None
 
 
@@ -77,7 +78,8 @@ def board(name, reader=read_inventory_sql):
     return dict(character=actor, cards=cards, points=sum(c['credited'] for c in cards),
                 completed=sum(bool(c['player']) for c in cards),
                 history=sorted(history, key=lambda h:h['when'], reverse=True),
-                canPin=bool(os.environ.get('CHRONICLES_PIN_DEFAULTS')))
+                canPin=bool(os.environ.get('CHRONICLES_PIN_DEFAULTS') or
+                            os.environ.get('JOURNEY_HUB_CHRONICLES_PIN_DOCKER')))
 
 
 def set_pin(payload, reader=read_inventory_sql, run=subprocess.run):
@@ -91,8 +93,10 @@ def set_pin(payload, reader=read_inventory_sql, run=subprocess.run):
         raise ValueError('Your pin changed. Refresh the board.')
     if item and not any(c['id']==item and c['available'] for c in data['cards']):
         raise ValueError('That adventure is unavailable.')
-    path = Path(os.environ['CHRONICLES_PIN_DEFAULTS'])
-    if not path.is_absolute() or not path.is_file() or path.stat().st_mode & 0o077:
+    docker_secret = os.environ.get('JOURNEY_HUB_CHRONICLES_PIN_DOCKER')
+    path = Path(docker_secret or os.environ['CHRONICLES_PIN_DEFAULTS'])
+    if (not path.is_absolute() or path.is_symlink() or not path.is_file() or
+            path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077):
         raise DatabaseError('Pin writer is not configured securely.')
     guid, realm = int(actor['guid']), int(actor['realm'])
     value = item or 'NULL'
@@ -100,11 +104,32 @@ def set_pin(payload, reader=read_inventory_sql, run=subprocess.run):
     guard = f"SELECT 1 FROM installation WHERE realm={realm} AND version_no=1"
     sql = (f"UPDATE pin SET id={value},rev=rev+1 WHERE guid={guid} AND rev={rev} AND EXISTS({guard})"
            if rev else f"INSERT INTO pin(guid,id) SELECT {guid},{value} WHERE EXISTS({guard})")
+    request = sql + '; SELECT ROW_COUNT();'
+    environment = {'PATH':'/usr/bin:/bin','HOME':'/nonexistent'}
+    if docker_secret:
+        # Use the same isolated Docker context as the reader. No TCP exposure,
+        # root fallback, client installation or password in process arguments.
+        target = container('db_container')
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', target):
+            raise DatabaseError('Invalid pin writer target.')
+        secret = path.read_text(encoding='ascii').strip()
+        if not re.fullmatch('[0-9a-f]{64}', secret):
+            raise DatabaseError('Invalid pin writer settings.')
+        command = ['docker', 'exec', '-i', target, 'sh', '-c',
+                   'IFS= read -r MYSQL_PWD || exit 1; export MYSQL_PWD; '
+                   'exec mysql --no-defaults --user=chronicles_pins --protocol=socket '
+                   '--batch --skip-column-names --connect-timeout=2 azeroth_chronicles']
+        request = secret + '\n' + request
+        environment['HOME'] = str(Path.home())
+        for key in ('DOCKER_HOST','DOCKER_CONTEXT','DOCKER_CONFIG'):
+            if key in os.environ:
+                environment[key] = os.environ[key]
+    else:
+        command = ['mysql', f'--defaults-file={path}', '--batch', '--skip-column-names',
+                   '--connect-timeout=2', 'azeroth_chronicles']
     try:
-        result = run(['mysql', f'--defaults-file={path}', '--batch', '--skip-column-names',
-                      '--connect-timeout=2', 'azeroth_chronicles'],
-                     input=sql+'; SELECT ROW_COUNT();', capture_output=True, text=True, timeout=4,
-                     env={'PATH':'/usr/bin:/bin','HOME':'/nonexistent'})
+        result = run(command, input=request, capture_output=True, text=True, timeout=4,
+                     env=environment)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise DatabaseError('Pin not confirmed. Refresh the board.') from exc
     if result.returncode or result.stdout.strip()!='1':
