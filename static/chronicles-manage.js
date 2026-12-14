@@ -42,7 +42,8 @@
   function fields(){
     const action=$('action').value;
     $('pick-label').hidden=action==='create';
-    $('display-fields').hidden=!['create','edit','duplicate'].includes(action);
+    const showDisplay=['create','edit','duplicate'].includes(action);
+    $('display-fields').hidden=$('display-order-label').hidden=$('display-order-note').hidden=!showDisplay;
     $('correction-label').hidden=$('correction-note').hidden=!['requirement','duplicate'].includes(action);
     $('correction-description-label').hidden=action!=='requirement';
     $('points-label').hidden=action!=='create'&&action!=='duplicate';
@@ -58,6 +59,12 @@
   }
   function fill(){
     const row=chosen(),action=$('action').value;
+    const effectiveOrder=row&&(row.display_order||row.id*100);
+    $('display-order').value=action==='edit'&&row?.display_order?row.display_order:'';
+    $('display-order').placeholder=action==='edit'&&row?String(effectiveOrder):'Automatic';
+    const orderHint='Lower numbers appear first in the addon. Leave blank for automatic order.';
+    $('display-order-note').textContent=action==='duplicate'&&row?
+      'Source achievement order '+effectiveOrder+'. '+orderHint:orderHint;
     if((action==='edit'||action==='duplicate')&&row){
       for(const key of ['title','objective','icon','minutes'])$(key).value=row[key];
       if(action==='duplicate'){
@@ -111,6 +118,7 @@
       if(['create','edit','duplicate'].includes(action)){
         for(const key of ['title','objective','icon'])payload[key]=$(key).value;
         payload.minutes=Number($('minutes').value);
+        payload.display_order=Number($('display-order').value);
       }
       if(action==='requirement'){
         const row=chosen();

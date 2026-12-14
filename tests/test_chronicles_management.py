@@ -17,6 +17,14 @@ class ChronicleManagementTests(unittest.TestCase):
         edit = management.validated({**draft,'action':'edit','definition_id':3})
         self.assertNotIn('goal',edit)
         self.assertNotIn('points',edit)
+        self.assertNotIn('display_order', edit)
+        edit_payload = {**draft, 'action': 'edit', 'definition_id': 3}
+        for order in (0, 301, 10_000_000):
+            self.assertEqual(management.validated({**edit_payload, 'display_order': order})['display_order'], order)
+        for order in (True, -1, 10_000_001, '301'):
+            with self.assertRaises(ValueError):
+                management.validated({**edit_payload, 'display_order': order})
+
 
     def test_threshold_correction_is_revision_guarded(self):
         draft = dict(action='requirement',definition_id=26,expected_revision=1,
