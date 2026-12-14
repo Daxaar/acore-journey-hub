@@ -1,94 +1,176 @@
 'use strict';
 (() => {
   const el=id=>document.getElementById(id);
+  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons'};
+  const expanded=new Set();
+  let groups=[], fallback=[], selected='', category='', board=null;
+  let rosterVersion=0,boardVersion=0,busy=0,signature='';
   function node(parent,tag,text,cls){
     const n=document.createElement(tag);
-    if (text!=null) n.textContent=text;
-    if (cls) n.className=cls;
+    if(text!=null)n.textContent=text;
+    if(cls)n.className=cls;
     parent.append(n);
     return n;
   }
-  async function api(path,options={}){
-    const response=await fetch(path,{cache:'no-store',...options});
+  async function api(path){
+    const response=await fetch(path,{cache:'no-store'});
     const body=await response.json();
-    if (!response.ok) throw Error(body.error || 'Board unavailable.');
+    if(!response.ok)throw Error(body.error||'Board unavailable.');
     return body;
   }
-  let generation=0, busy=0;
-  let selected='', signature='';
-  function boardSignature(data){
-    return JSON.stringify([data.character.name,data.character.running,data.cards]);
+  function chooserStatus(message){
+    el('chooser-status').hidden=!message;
+    el('chooser-status').textContent=message||'';
+  }
+  function showNotice(data){
+    const c=data.character;
+    const utc=value=>String(value).slice(0,19);
+    let note=c.running?'Last server check-in '+utc(c.last)+' UTC.':'Chronicles status unconfirmed. Showing saved records.';
+    const gap=data.coverage?.[0];
+    if(gap){
+      const start=utc(gap.first),end=utc(gap.last);
+      note+=' Latest realm coverage gap: '+(start===end?start:start+' to '+end)+' UTC ('+gap.dropped+' events missed).';
+    }
+    el('notice').textContent=note;
+  }
+  function renderRow(parent,a){
+    const row=node(parent,'article',null,'achievement-row'+(a.player?' earned':''));
+    const main=node(row,'div',null,'achievement-main');
+    const tile=node(main,'span','✦','achievement-icon');
+    tile.setAttribute('aria-hidden','true');
+    if(/^[\w_]+$/.test(a.icon||'')){
+      const icon=document.createElement('img');
+      icon.alt='';
+      icon.addEventListener('load',()=>{tile.replaceChildren(icon);},{once:true});
+      icon.addEventListener('error',()=>icon.remove(),{once:true});
+      icon.src='/icons/'+encodeURIComponent(a.icon.toLowerCase())+'.jpg';
+    }
+    const name=node(main,'div',null,'achievement-name');
+    node(name,'h3',a.title);
+    const description=node(name,'p',a.text);
+    if(a.type==='boss'){
+      const ref=wowheadLink('↗','npc',a.target);
+      ref.setAttribute('aria-label','Look up this boss on Wowhead');
+      description.append(' ',ref);
+    }
+    const tags=[];
+    tags.push(categories[a.type]||'Other');
+    if(a.minutes)tags.push('~'+a.minutes+' min');
+    if(a.player)tags.push('Earned '+String(a.player).slice(0,10));
+    if(a.assisted)tags.push('Assisted '+String(a.assisted).slice(0,10));
+    if(!a.available&&!a.player&&!a.assisted)tags.push('Unavailable');
+    node(name,'small',tags.join(' · '),'achievement-tags');
+    const progress=node(main,'div',null,'achievement-progress');
+    node(progress,'span',a.amount+' / '+a.goal);
+    const bar=node(progress,'progress');
+    bar.max=a.goal;bar.value=a.amount;
+    bar.setAttribute('aria-label',a.title+' Player progress');
+    const points=node(main,'div',null,'achievement-points');
+    node(points,'strong',a.points);node(points,'span','points');
+    if(a.locations?.length){
+      const details=node(row,'details',null,'achievement-criteria');
+      details.open=expanded.has(a.id);
+      node(details,'summary','Criteria · '+a.locations.filter(z=>z.visited).length+' / '+a.locations.length);
+      const items=node(details,'ul');
+      for(const zone of a.locations)node(items,'li',(zone.visited?'✓ ':'○ ')+zone.label);
+      details.addEventListener('toggle',()=>{if(details.open)expanded.add(a.id);else expanded.delete(a.id);});
+    }
+  }
+  function renderList(){
+    const cards=board.cards;
+    const keys=[...new Set(cards.map(a=>a.type))];
+    if(category&&!keys.includes(category))category='';
+    const nav=el('categories');nav.replaceChildren();
+    for(const key of ['',...keys]){
+      const rows=key?cards.filter(a=>a.type===key):cards;
+      const b=node(nav,'button',key?(categories[key]||'Other'):'All');
+      b.type='button';
+      b.setAttribute('aria-pressed',String(key===category));
+      node(b,'small',rows.filter(a=>a.player).length+'/'+rows.length);
+      b.onclick=()=>{category=key;renderList();nav.querySelector('[aria-pressed="true"]')?.focus();};
+    }
+    el('list-title').textContent=category?(categories[category]||'Other'):'Adventure Board';
+    const list=el('cards');list.replaceChildren();
+    const priority=a=>!a.available&&!a.player?3:a.player?2:a.amount?0:1;
+    for(const a of [...cards].filter(a=>!category||a.type===category).sort((a,b)=>priority(a)-priority(b)))renderRow(list,a);
+    if(!list.childElementCount)node(list,'p','No achievements available.');
   }
   async function load(name,background=false){
-    const token=background?generation:++generation;
+    const version=background?boardVersion:++boardVersion;
     if(!background){
-      selected=name;
-      signature='';
-      el('content').hidden=true;
-      el('notice').textContent='Reading the latest records…';
+      if(name!==selected){expanded.clear();category='';}
+      selected=name;signature='';board=null;el('content').hidden=true;
+      el('notice').textContent=name?'Reading the latest records…':'Choose a character to see their adventures.';
     }
+    if(!name)return;
     busy++;
     try{
       const data=await api('/api/chronicles?name='+encodeURIComponent(name));
-      if(token!==generation)return;
+      if(version!==boardVersion)return;
+      showNotice(data);
+      const nextSignature=JSON.stringify([data.character.name,data.character.running,data.cards,data.history]);
+      if(background&&signature===nextSignature)return;
+      signature=nextSignature;board=data;
       const c=data.character;
-      const nextSignature=boardSignature(data);
-      el('notice').textContent=c.running?'Last server check-in '+String(c.last).slice(0,19)+' UTC. Achievements earn progress automatically.':
-        'Tracking unconfirmed. Showing saved records only.';
-      const gap=data.coverage?.[0];
-      if(gap){
-        const first=String(gap.first).slice(0,19);
-        const last=String(gap.last).slice(0,19);
-        const period=first===last?first:first+' to '+last;
-        el('notice').textContent+=' Latest realm coverage gap: '+period+' UTC ('+gap.dropped+' events missed).';
-      }
-      if(background && signature===nextSignature)return;
-      signature=nextSignature;
       el('summary').textContent=[c.name+' · Level '+c.level,'Azeroth-'+c.realm,
         data.points+' Player points',data.completed+' / '+data.cards.length+' Player awards'].join('     •     ');
-      el('cards').replaceChildren();el('history').replaceChildren();
-      const priority=a=>!a.available?4:a.player?3:a.amount?1:2;
-      data.cards.sort((a,b)=>priority(a)-priority(b));
-      for(const a of data.cards){
-        const card=node(el('cards'),'article');
-        const tag={fish:'Fishing',visit:'Exploration',boss:'The Deadmines'}[a.type];
-        node(card,'small',tag+'   ·   ~'+a.minutes+' min   ·   '+a.points+' pts');
-        node(card,'h3',a.title);
-        const description=node(card,'p',a.text);
-        if(a.type==='boss'){
-          const ref=wowheadLink('↗','npc',a.target);
-          ref.setAttribute('aria-label','Look up this boss on Wowhead');
-          description.append(' ',ref);
-        }
-        for(const z of a.locations)node(card,'div',(z.visited?'✓ ':'○ ')+z.label,'location');
-        const flags=node(card,'div',null,'flags');
-        if(a.player)node(flags,'span','Player · '+String(a.player).slice(0,19)+' UTC');
-        if(a.assisted)node(flags,'span','Assisted · '+String(a.assisted).slice(0,19)+' UTC','assist');
-        const progress=node(card,'progress');
-        progress.max=a.goal; progress.value=a.amount;
-        progress.setAttribute('aria-label',a.title+' Player progress');
-        const foot=node(card,'footer');
-        node(foot,'strong',a.amount+' / '+a.goal);
-
-      }
-      if(!data.history.length)node(el('history'),'li','Your first adventure awaits.');
+      renderList();
+      const history=el('history');history.replaceChildren();
+      if(!data.history.length)node(history,'li','No awards recorded yet.');
       for(const h of data.history){
-        const li=node(el('history'),'li');
+        const li=node(history,'li');
         node(li,'time',String(h.when).slice(0,19)+' UTC');
         node(li,'strong',h.title);
         node(li,'span',h.tier+(h.points?'  +'+h.points:''),h.tier==='Assisted'?'assist':'');
       }
       el('content').hidden=false;
     }catch(error){
-      if(token===generation && !background)el('notice').textContent=error.message;
+      if(version===boardVersion&&!background)el('notice').textContent=error.message;
     }finally{busy--;}
-
   }
-  el('choose').onsubmit=e=>{e.preventDefault();load(el('hero').value.trim());};
-  api('/api/session').then(s=>{for(const name of s.bots||[])node(el('roster'),'option').value=name;}).catch(()=>{});
+  function choose(name){
+    const url=new URL(location.href);
+    if(name)url.searchParams.set('name',name);else url.searchParams.delete('name');
+    history.replaceState(null,'',url);
+    load(name);
+  }
+  async function characters({requested='',auto=false}={}){
+    const version=++rosterVersion;
+    const group=groups.find(g=>g.id===el('group').value);
+    const query=el('query').value.trim();
+    if(!/^[A-Za-z]{0,12}$/.test(query)){chooserStatus('Search with up to 12 letters.');return;}
+    chooserStatus('');
+    try{
+      let names;
+      if(group)names=group.members.filter(name=>name.toLowerCase().startsWith(query.toLowerCase()));
+      else if(query){
+        const result=await api('/api/characters?'+new URLSearchParams({q:query}));
+        names=result.characters.map(character=>character[0]);
+      }else names=[...fallback];
+      if(version!==rosterVersion)return;
+      if(requested&&!names.some(n=>n.toLowerCase()===requested.toLowerCase()))names.unshift(requested);
+      const picker=el('hero');
+      picker.replaceChildren(new Option('Choose a character',''));
+      for(const name of [...new Set(names)])picker.add(new Option(name,name));
+      const desired=requested||selected;
+      picker.value=names.find(n=>n.toLowerCase()===desired.toLowerCase())||(auto?names[0]||'':'');
+      if(!names.length)chooserStatus('No matching characters.');
+      if(picker.value!==selected)choose(picker.value);
+    }catch(error){if(version===rosterVersion)chooserStatus(error.message);}
+  }
+  el('group').addEventListener('change',()=>{el('query').value='';characters({auto:true});});
+  el('hero').addEventListener('change',()=>choose(el('hero').value));
+  el('choose').addEventListener('submit',event=>{event.preventDefault();characters({auto:true});});
   window.setInterval(()=>{
-    if(selected && !busy && document.visibilityState==='visible')load(selected,true);
+    if(selected&&!busy&&document.visibilityState==='visible')load(selected,true);
   },12000);
-  const name=new URLSearchParams(location.search).get('name');
-  if(name){el('hero').value=name;load(name);}
+  const requested=new URLSearchParams(location.search).get('name')||'';
+  api('/api/session').then(session=>{
+    groups=session.groups?.groups||[];
+    fallback=[...new Set([...groups.flatMap(g=>g.members),...(session.bots||[])])].sort((a,b)=>a.localeCompare(b));
+    for(const group of groups)el('group').add(new Option(group.name,group.id));
+    const current=groups.find(g=>g.id===session.groups?.selected);
+    if(current&&(!requested||current.members.some(n=>n.toLowerCase()===requested.toLowerCase())))el('group').value=current.id;
+    return characters({requested,auto:!!current});
+  }).catch(()=>characters({requested}));
 })();

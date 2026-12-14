@@ -1,23 +1,50 @@
-.chronicles{max-width:1160px;margin:3rem auto;padding:0 1.4rem 4rem}
-.chronicles .mast,.chronicles form,.chronicles footer,.chronicles li,.chronicles .flags{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
-.chronicles .mast,.chronicles footer{justify-content:space-between}
-.chronicles small,.chronicles strong,.chronicles .flags span{color:var(--gold,#dfbe78)}
-.chronicles small{letter-spacing:.09em;font-size:.76rem}
+.chronicles{max-width:1160px;margin:2rem auto;padding:0 1.4rem 4rem;--chron-line:#bd9e5859;--chron-gold:var(--gold,#dfbe78)}
+.chronicles .mast,.chronicles .chronicle-chooser,.chronicles form,.chronicles #history li{display:flex;align-items:end;gap:.8rem;flex-wrap:wrap}
+.chronicles .mast{justify-content:space-between}
+.chronicles .mast small{color:var(--chron-gold);letter-spacing:.1em}
 .chronicles h1,.chronicles h2,.chronicles h3{font-family:Georgia,serif;font-weight:400;line-height:1.2}
-.chronicles h1{font-size:clamp(1.9rem,4vw,3rem);margin:.5rem 0}
-.chronicles h2{font-size:1.65rem;margin:2rem 0 1rem}
-.chronicles h3{font-size:1.4rem;margin:.9rem 0 .4rem}
-.chronicles #summary{padding:1rem 0;border-block:1px solid #b99c5659;white-space:pre-wrap}
-.chronicles #cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:1rem}
-.chronicles article{display:flex;flex-direction:column;border:1px solid #bd9e584f;border-radius:8px;background:linear-gradient(140deg,#bd9e5812,transparent);padding:1.4rem}
-.chronicles article.pinned{border-color:#d6b36a;box-shadow:inset 3px 0 #d6b36a}
-.chronicles p,.chronicles .location{line-height:1.55;opacity:.88}
-.chronicles .flags{margin-top:auto;padding-top:1rem}
-.chronicles .flags span,.chronicles li span{border:1px solid currentColor;padding:.25rem .65rem;border-radius:5px;font-size:.82rem}
-.chronicles .assist{color:#81c6bf!important}
-.chronicles progress{width:100%;height:.65rem;accent-color:#ad914c;margin:1rem 0}
-.chronicles button,.chronicles input{font:inherit;border:1px solid #bd9e5885;background:transparent;color:inherit;border-radius:4px;padding:.48rem .72rem}
-.chronicles input{width:10rem}.chronicles button{cursor:pointer}.chronicles button:hover{background:#d6b36a22}
-.chronicles ol{list-style:none;padding:0}.chronicles li{padding:.85rem 0;border-bottom:1px solid #bd9e5833}
+.chronicles h1{font-size:clamp(1.9rem,4vw,3rem);margin:.45rem 0}
+.chronicles h2{font-size:1.5rem;margin:1.6rem 0 .65rem}
+.chronicles .chronicle-chooser label{display:grid;gap:.3rem;font-size:.83rem}
+.chronicles button,.chronicles input,.chronicles select{font:inherit;border:1px solid var(--chron-line);background:var(--panel,#242720);color:inherit;border-radius:4px;padding:.45rem .62rem}
+.chronicles .chronicle-chooser :is(input,select){width:10rem;min-height:2.1rem}
+.chronicles button,.chronicles select{cursor:pointer}
+.chronicles button:hover{border-color:var(--chron-gold)}
+.chronicles #notice,.chronicles #chooser-status{font-size:.9rem}
+.chronicles #summary{padding:.75rem 0;border-block:1px solid var(--chron-line);white-space:pre-wrap}
+.chronicle-book{display:grid;grid-template-columns:160px minmax(0,1fr);border:1px solid var(--chron-line);border-radius:5px;background:var(--panel,#252720);overflow:hidden}
+.chronicle-book nav{border-right:1px solid var(--chron-line);padding:.65rem;background:#15171440}
+.chronicle-book nav button{display:flex;width:100%;justify-content:space-between;gap:.4rem;text-align:left;margin-bottom:.4rem}
+.chronicle-book nav button[aria-pressed="true"]{background:#51705b45;border-color:#a39160;color:var(--chron-gold)}
+.chronicle-book nav small{opacity:.75}
+.chronicle-list-pane{min-width:0;padding:.7rem}
+.chronicle-list-pane h2{margin:0 0 .55rem;padding:0 .2rem}
+.chronicles #cards{display:grid;gap:.35rem}
+.chronicles .achievement-row{border:1px solid var(--chron-line);border-radius:4px;background:#bd9e580b;overflow:hidden}
+.chronicles .achievement-row.earned{border-left:3px solid #90ad76;background:#85a87c12}
+.chronicles .achievement-main{display:grid;grid-template-columns:36px minmax(0,1fr) 110px 50px;gap:.65rem;align-items:center;padding:.48rem .62rem}
+.chronicles .achievement-icon{width:34px;height:34px;display:grid;place-items:center;overflow:hidden;border:1px solid #a18459;border-radius:3px;color:var(--chron-gold);background:#303e36}
+.chronicles .achievement-icon img{width:100%;height:100%;object-fit:cover}
+.chronicles .achievement-name h3{font-size:1.09rem;margin:0 0 .14rem;color:var(--chron-gold)}
+.chronicles .achievement-name p{margin:0;font-size:.86rem;line-height:1.3}
+.chronicles .achievement-tags{display:block;margin-top:.22rem;font-size:.74rem;opacity:.82}
+.chronicles .achievement-progress{display:grid;gap:.15rem;text-align:right;font-size:.8rem}
+.chronicles progress{width:100%;height:.54rem;accent-color:#a99455}
+.chronicles .earned progress{accent-color:#88a971}
+.chronicles .achievement-points{justify-self:end;text-align:center;white-space:nowrap;font-size:.79rem;color:var(--chron-gold)}
+.chronicles .achievement-points strong{display:block;font-size:1rem}
+.chronicles .achievement-criteria{padding:.35rem .65rem .45rem 3.45rem;border-top:1px solid #bd9e5833}
+.chronicles .achievement-criteria summary{cursor:pointer;font-size:.8rem;color:var(--chron-gold)}
+.chronicles .achievement-criteria ul{display:grid;grid-template-columns:1fr 1fr;list-style:none;gap:.3rem .8rem;margin:.5rem 0 0;padding:0;font-size:.82rem}
+.chronicles .achievement-criteria li{padding:0}
+.chronicles .assist{color:#81c6bf}
+.chronicles #history{list-style:none;padding:0}
+.chronicles #history li{align-items:center;padding:.58rem 0;border-bottom:1px solid #bd9e5833}
 .chronicles time{font-size:.82rem;opacity:.8}
-.chronicles li strong{margin-right:auto}
+.chronicles #history strong{margin-right:auto;color:var(--chron-gold)}
+@media(max-width:680px){
+ .chronicle-book{grid-template-columns:1fr}.chronicle-book nav{border-right:0;border-bottom:1px solid var(--chron-line);display:flex;flex-wrap:wrap;gap:.4rem}
+ .chronicle-book nav button{width:auto;margin:0}.chronicles .achievement-main{grid-template-columns:32px minmax(0,1fr) 48px;gap:.5rem}
+ .chronicles .achievement-progress{grid-column:2;grid-row:2;text-align:left}.chronicles .achievement-points{grid-column:3;grid-row:1}
+ .chronicles .achievement-criteria ul{grid-template-columns:1fr}
+}

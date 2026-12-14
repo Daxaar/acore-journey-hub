@@ -32,7 +32,7 @@ JOIN azeroth_chronicles.installation i ON i.realm={realm} AND i.version_no=1
 JOIN acore_auth.realmlist r ON r.id=1 AND r.name='{label}'
 LEFT JOIN azeroth_chronicles.health h ON h.singleton=1
 WHERE c.name='{name}' AND c.deleteDate IS NULL AND c.race IN(1,2,3,4,5,6,7,8,10,11) LIMIT 1;
-SELECT JSON_OBJECT('kind','card','id',d.id,'type',d.kind,'title',d.title,'text',d.objective,
+SELECT JSON_OBJECT('kind','card','id',d.id,'type',d.kind,'title',d.title,'text',d.objective,'icon',d.icon,
  'goal',d.goal,'target',d.target,'minutes',d.minutes,'points',d.points,'amount',COALESCE(v.amount,0),
  'player',a.earned_utc,'assisted',b.earned_utc,'credited',COALESCE(a.points,0),
  'available',COALESCE(({HEALTH}),0))

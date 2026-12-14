@@ -30,13 +30,23 @@
 <main class="chronicles">
   <div class="mast">
     <div><small>AZEROTH CHRONICLES</small><h1>What shall we do today?</h1></div>
-    <form id="choose"><label for="hero">Character</label><input id="hero" required maxlength="12" list="roster" autocomplete="off"><datalist id="roster"></datalist><button>Open board</button></form>
+    <div class="chronicle-chooser">
+      <label>Group<select id="group"><option value="">All characters</option></select></label>
+      <label>Character<select id="hero"><option value="">Choose a character</option></select></label>
+      <form id="choose"><label>Find character<input id="query" type="search" maxlength="12" placeholder="Character name" autocomplete="off"></label><button type="submit">Search</button></form>
+    </div>
   </div>
+  <p id="chooser-status" role="status" hidden></p>
   <p id="notice" role="status">Choose a character to see their adventures.</p>
   <section id="content" hidden>
     <p id="summary"></p>
-    <h2>Adventure Board</h2>
-    <div id="cards"></div>
+    <div class="chronicle-book">
+      <nav id="categories" aria-label="Achievement categories"></nav>
+      <section aria-labelledby="list-title" class="chronicle-list-pane">
+        <h2 id="list-title">Adventure Board</h2>
+        <div id="cards"></div>
+      </section>
+    </div>
     <h2>History</h2><p>Assisted records stay with the character. Only Player awards count towards points and completion.</p>
     <ol id="history"></ol>
   </section>
