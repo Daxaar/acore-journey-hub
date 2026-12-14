@@ -1,15 +1,16 @@
 .chronicles{max-width:1160px;margin:2rem auto;padding:0 1.4rem 4rem;--chron-line:#bd9e5859;--chron-gold:var(--gold,#dfbe78)}
-.chronicles .mast,.chronicles .chronicle-chooser,.chronicles form,.chronicles #history li{display:flex;align-items:end;gap:.8rem;flex-wrap:wrap}
+.chronicles .mast,.chronicles #history li{display:flex;align-items:end;gap:.8rem;flex-wrap:wrap}
 .chronicles .mast{justify-content:space-between}
 .chronicles .mast small{color:var(--chron-gold);letter-spacing:.1em}
 .chronicles h1,.chronicles h2,.chronicles h3{font-family:Georgia,serif;font-weight:400;line-height:1.2}
 .chronicles h1{font-size:clamp(1.9rem,4vw,3rem);margin:.45rem 0}
 .chronicles h2{font-size:1.5rem;margin:1.6rem 0 .65rem}
-.chronicles .chronicle-chooser label{display:grid;gap:.3rem;font-size:.83rem}
-.chronicles button,.chronicles input,.chronicles select{font:inherit;border:1px solid var(--chron-line);background:var(--panel,#242720);color:inherit;border-radius:4px;padding:.45rem .62rem}
-.chronicles .chronicle-chooser :is(input,select){width:10rem;min-height:2.1rem}
-.chronicles button,.chronicles select{cursor:pointer}
-.chronicles button:hover{border-color:var(--chron-gold)}
+#choose{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.chronicles .mailbox-tools{margin-top:.75rem}
+.chronicles .mailbox-tools :is(input,select){width:10.2rem}
+.chronicles .mailbox-tools :focus-visible{outline:2px solid var(--chron-gold);outline-offset:2px}
+.chronicles .chronicle-book button{font:inherit;border:1px solid var(--chron-line);background:var(--panel,#242720);color:inherit;border-radius:4px;padding:.45rem .62rem;cursor:pointer}
+.chronicles .chronicle-book button:hover{border-color:var(--chron-gold)}
 .chronicles #notice,.chronicles #chooser-status{font-size:.9rem}
 .chronicles #summary{padding:.75rem 0;border-block:1px solid var(--chron-line);white-space:pre-wrap}
 .chronicle-book{display:grid;grid-template-columns:160px minmax(0,1fr);border:1px solid var(--chron-line);border-radius:5px;background:var(--panel,#252720);overflow:hidden}

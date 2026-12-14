@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Azeroth Chronicles · Journey Hub</title><link rel="icon" href="/emblem.svg">
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/chronicles.css">
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css">
 <script src="/appearance.js"></script><script src="/wowhead.js" defer></script><script src="/chronicles.js" defer></script></head>
 <body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
 <div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
@@ -30,11 +30,12 @@
 <main class="chronicles">
   <div class="mast">
     <div><small>AZEROTH CHRONICLES</small><h1>What shall we do today?</h1></div>
-    <div class="chronicle-chooser">
-      <label>Group<select id="group"><option value="">All characters</option></select></label>
-      <label>Character<select id="hero"><option value="">Choose a character</option></select></label>
-      <form id="choose"><label>Find character<input id="query" type="search" maxlength="12" placeholder="Character name" autocomplete="off"></label><button type="submit">Search</button></form>
-    </div>
+  </div>
+  <div class="mailbox-tools">
+    <label>Group<select id="group"><option value="">All characters</option></select></label>
+    <label>Character<select id="hero"><option value="">Choose a character</option></select></label>
+    <form id="choose"><label>Find character<input id="query" type="search" maxlength="12" placeholder="Character name" autocomplete="off"></label><button class="gold-button" type="submit">Search</button></form>
+    <button id="refresh" class="gold-button" type="button">Refresh</button>
   </div>
   <p id="chooser-status" role="status" hidden></p>
   <p id="notice" role="status">Choose a character to see their adventures.</p>

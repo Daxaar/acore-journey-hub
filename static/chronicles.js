@@ -134,7 +134,7 @@
     history.replaceState(null,'',url);
     load(name);
   }
-  async function characters({requested='',auto=false}={}){
+  async function characters({requested='',auto=false,reload=false}={}){
     const version=++rosterVersion;
     const group=groups.find(g=>g.id===el('group').value);
     const query=el('query').value.trim();
@@ -143,10 +143,11 @@
     try{
       let names;
       if(group)names=group.members.filter(name=>name.toLowerCase().startsWith(query.toLowerCase()));
-      else if(query){
+      else{
         const result=await api('/api/characters?'+new URLSearchParams({q:query}));
-        names=result.characters.map(character=>character[0]);
-      }else names=[...fallback];
+        const matches=result.characters.map(character=>character[0]);
+        names=query?matches:[...new Set([...fallback,...matches])];
+      }
       if(version!==rosterVersion)return;
       if(requested&&!names.some(n=>n.toLowerCase()===requested.toLowerCase()))names.unshift(requested);
       const picker=el('hero');
@@ -156,11 +157,21 @@
       picker.value=names.find(n=>n.toLowerCase()===desired.toLowerCase())||(auto?names[0]||'':'');
       if(!names.length)chooserStatus('No matching characters.');
       if(picker.value!==selected)choose(picker.value);
-    }catch(error){if(version===rosterVersion)chooserStatus(error.message);}
+      else if(reload&&picker.value)load(picker.value);
+    }catch(error){
+      if(version!==rosterVersion)return;
+      chooserStatus(error.message);
+      if(requested&&!selected){
+        el('hero').add(new Option(requested,requested));
+        el('hero').value=requested;
+        choose(requested);
+      }
+    }
   }
   el('group').addEventListener('change',()=>{el('query').value='';characters({auto:true});});
   el('hero').addEventListener('change',()=>choose(el('hero').value));
   el('choose').addEventListener('submit',event=>{event.preventDefault();characters({auto:true});});
+  el('refresh').addEventListener('click',()=>characters({auto:true,reload:true}));
   window.setInterval(()=>{
     if(selected&&!busy&&document.visibilityState==='visible')load(selected,true);
   },12000);
