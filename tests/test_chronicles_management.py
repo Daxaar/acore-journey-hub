@@ -43,6 +43,16 @@ class ChronicleManagementTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             management.validated({**draft,'expected_revision':0})
 
+    def test_reorder_requires_an_exact_permutation(self):
+        draft = dict(action='reorder', category='quest', before=[26, 37, 65], after=[37, 26, 65])
+        item = management.validated(draft)
+        self.assertEqual(item['ordering'], '26,37,65:37,26,65')
+        self.assertEqual(item['kind'], 'quest')
+        for bad in (dict(category='withheld'), dict(after=[37, 65, 66]), dict(after=[37, 37, 26]),
+                    dict(before=[26, True]), dict(after=[26, 37, 65])):
+            with self.assertRaises(ValueError):
+                management.validated({**draft, **bad})
+
     @patch.dict('os.environ', {'CHRONICLES_REALM':'2'})
     def test_comparison_uses_one_query_and_competition_rank(self):
         def character(name, guid):

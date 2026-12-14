@@ -11,6 +11,11 @@
     fish_junk:['Fishing junk',[[0,'Anywhere']]],
     character_state:['Saved character progress',[[1,'Level'],[2,'Gold held'],[3,'Played days'],[4,'Distinct quests'],[5,'Lowest base Fishing, Cooking and First Aid skill']]]
   };
+  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',quest:'Progression',
+    economy:'Commerce',professions:'Professions',archived:'Archived',withheld:'Withheld'};
+  const drafts=new Map();
+  let pendingOrders=new Map();
+  let submittingOrder=false;
   let token='', definitions=[], canPublish=false;
   const correctionTypes = new Set([...Object.keys(types),'fish_filtered']);
   function chosen(){return definitions.find(item=>String(item.id)===$('definition').value);}
@@ -79,10 +84,136 @@
     }
     correction();
   }
+  function categoryOf(achievement){
+    if(achievement.retired)return achievement.archived?'archived':'withheld';
+    if(achievement.kind==='visit'||achievement.kind==='boss')return achievement.kind;
+    if(achievement.kind==='character_state'){
+      if(achievement.target===2)return 'economy';
+      if(achievement.target===5)return 'professions';
+      return 'quest';
+    }
+    return 'fish';
+  }
+  function catalogueOrder(category){
+    const order=row=>row.display_order||row.id*100;
+    return definitions.filter(row=>categoryOf(row)===category)
+      .sort((a,b)=>order(a)-order(b)||a.id-b.id).map(row=>row.id);
+  }
+  function sameOrder(a,b){
+    return a.length===b.length&&a.every((id,index)=>id===b[index]);
+  }
+  function addNode(parent,tag,text,className){
+    const node=document.createElement(tag);
+    if(text!=null)node.textContent=text;
+    if(className)node.className=className;
+    parent.append(node);
+    return node;
+  }
+  function actionButton(parent,text,label,callback,disabled=false){
+    const button=addNode(parent,'button',text);
+    button.type='button';
+    button.setAttribute('aria-label',label);
+    button.title=label;
+    button.onclick=callback;
+    button.disabled=disabled;
+    return button;
+  }
+  function scrollToEdit(id){
+    $('action').value='edit';
+    $('definition').value=String(id);
+    fields();fill();
+    $('title').focus();
+  }
+  function move(category,base,id,index,offset){
+    const order=[...(drafts.get(category)?.order||base)];
+    const destination=index+offset;
+    [order[index],order[destination]]=[order[destination],order[index]];
+    if(sameOrder(order,base))drafts.delete(category);
+    else drafts.set(category,{base,order});
+    renderCatalogue();
+    const arrow=$('order-'+id+(offset<0?'-up':'-down'));
+    const opposite=$('order-'+id+(offset<0?'-down':'-up'));
+    (arrow.disabled?opposite:arrow).focus();
+  }
+  async function queueOrder(category,draft){
+    submittingOrder=true;
+    renderCatalogue();
+    try{
+      await request('/api/chronicles/manage',{action:'reorder',category,before:draft.base,after:draft.order});
+      drafts.delete(category);
+      pendingOrders.set(category,draft.order);
+      await load();
+      report(categories[category]+' order queued for the next worldserver startup.');
+    }catch(error){report(error.message);}
+    finally{submittingOrder=false;renderCatalogue();}
+  }
+  function renderCatalogue(){
+    const list=$('management-catalogue');
+    list.replaceChildren();
+    const selected=$('catalogue-filter').value;
+    const lookup=new Map(definitions.map(row=>[row.id,row]));
+    for(const [category,label] of Object.entries(categories)){
+      if(selected&&selected!==category)continue;
+      const base=catalogueOrder(category);
+      if(!base.length)continue;
+      const candidate=drafts.get(category);
+      if(candidate&&!sameOrder(base,candidate.base))drafts.delete(category);
+      const draft=drafts.get(category);
+      const pending=pendingOrders.has(category);
+      const queued=pendingOrders.get(category);
+      const rows=queued&&queued.length===base.length&&queued.every(id=>base.includes(id))?queued:(draft?.order||base);
+      const reorderable=canPublish&&!pending&&!submittingOrder&&category!=='withheld';
+      const group=addNode(list,'section',null,'chronicle-book-catalogue');
+      const heading=addNode(group,'div',null,'order-heading');
+      addNode(heading,'h3',label);
+      if(pending)addNode(heading,'small','Order queued');
+      if(draft){
+        actionButton(heading,'Reset','Reset '+label+' order',()=>{drafts.delete(category);renderCatalogue();},!reorderable);
+        actionButton(heading,'Queue order','Queue '+label+' order',()=>queueOrder(category,draft),!reorderable);
+      }
+      const entries=addNode(group,'ol',null,'order-list');
+      for(const [index,id] of rows.entries()){
+        const row=lookup.get(id);
+        const entry=addNode(entries,'li',null,'achievement-row');
+        const main=addNode(entry,'div',null,'achievement-main');
+        const tile=addNode(main,'span','✦','achievement-icon');
+        tile.setAttribute('aria-hidden','true');
+        if(/^[\w_]+$/.test(row.icon||'')){
+          const icon=document.createElement('img');
+          icon.alt='';
+          icon.addEventListener('load',()=>tile.replaceChildren(icon),{once:true});
+          icon.src='/icons/'+encodeURIComponent(row.icon.toLowerCase())+'.jpg';
+        }
+        const name=addNode(main,'div',null,'achievement-name');
+        addNode(name,'h3',row.title);
+        addNode(name,'p',row.objective);
+        if(category==='withheld')addNode(name,'small','Unavailable in the addon','achievement-tags');
+        const points=addNode(main,'div',null,'achievement-points');
+        addNode(points,'strong',row.points);
+        addNode(points,'span','points');
+        const actions=addNode(main,'div',null,'order-actions');
+        actionButton(actions,'Edit','Edit '+row.title,()=>scrollToEdit(id));
+        if(category!=='withheld'&&rows.length>1){
+          actionButton(actions,'↑','Move '+row.title+' up',()=>move(category,base,id,index,-1),
+            !reorderable||index===0).id='order-'+id+'-up';
+          actionButton(actions,'↓','Move '+row.title+' down',()=>move(category,base,id,index,1),
+            !reorderable||index===rows.length-1).id='order-'+id+'-down';
+        }
+      }
+    }
+  }
   async function load(){
     try{
       const data=await request('/api/chronicles/manage');
       definitions=data.definitions;
+      pendingOrders=new Map(data.requests.filter(item=>item.action==='reorder'&&item.status==='pending')
+        .map(item=>[item.category,(item.ordering.split(':')[1]||'').split(',').map(Number)]));
+      const filter=$('catalogue-filter'),selectedCategory=filter.value;
+      filter.replaceChildren(new Option('All categories',''),...Object.entries(categories)
+        .filter(([category])=>definitions.some(row=>categoryOf(row)===category))
+        .map(([category,label])=>new Option(label,category)));
+      if([...filter.options].some(option=>option.value===selectedCategory))filter.value=selectedCategory;
+
       const selected=$('definition').value;
       $('definition').replaceChildren(...definitions.map(d=>new Option(d.title+(d.archived?' (archived)':d.retired?' (withheld)':''),d.id)));
       if(definitions.some(d=>String(d.id)===selected))$('definition').value=selected;
@@ -96,6 +227,7 @@
       }
       if(!data.requests.length){const entry=document.createElement('li');entry.textContent='No catalogue changes recorded.';list.append(entry);}
       $('manage-content').hidden=false;canPublish=data.canPublish;
+      renderCatalogue();
       report(data.canPublish?'':'The catalogue writer is unavailable on this Hub.');
       fill();
     }catch(error){
@@ -152,6 +284,13 @@
   $('definition').onchange=fill;
   $('correction-goal').oninput=correction;
   $('manage-refresh').onclick=load;
+  $('catalogue-filter').onchange=renderCatalogue;
+  $('catalogue-create').onclick=()=>{
+    $('action').value='create';
+    for(const key of ['title','objective','display-order'])$(key).value='';
+    fields();fill();
+    $('title').focus();
+  };
   options();
   request('/api/session').then(session=>{token=session.token;return load();}).catch(error=>report(error.message));
 })();

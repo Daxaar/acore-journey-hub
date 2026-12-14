@@ -21,6 +21,25 @@ TYPES = {
 }
 
 
+CATEGORY_NAMES = {'fish': 'Fishing', 'visit': 'Exploration', 'boss': 'Dungeons', 'quest': 'Progression',
+                  'economy': 'Commerce', 'professions': 'Professions', 'archived': 'Archived'}
+
+
+def reorder_request(payload):
+    category, before, after = (payload.get(key) for key in ('category', 'before', 'after'))
+    if not isinstance(category, str) or category not in CATEGORY_NAMES:
+        raise ValueError('Choose an achievement category.')
+    for ids in (before, after):
+        if (not isinstance(ids, list) or not 2 <= len(ids) <= 64
+                or any(type(id_) is not int or not 1 <= id_ <= 65535 for id_ in ids)
+                or len(set(ids)) != len(ids)):
+            raise ValueError('Choose a valid category order.')
+    if before == after or set(before) != set(after):
+        raise ValueError('Reorder the same achievements within one category.')
+    ordering = ':'.join(','.join(map(str, ids)) for ids in (before, after))
+    return dict(action='reorder', kind=category, title=CATEGORY_NAMES[category]+' display order', ordering=ordering)
+
+
 def bounded(payload, key, minimum, maximum):
     value = payload.get(key)
     if type(value) is not int or not minimum <= value <= maximum:
@@ -40,6 +59,8 @@ def display_text(payload, key, limit):
 
 def validated(payload):
     action = payload.get('action')
+    if action == 'reorder':
+        return reorder_request(payload)
     if action not in ('create', 'edit', 'retire', 'restore', 'requirement', 'duplicate'):
         raise ValueError('Choose a catalogue action.')
     item = {'action': action, 'definition_id': 0 if action == 'create' else bounded(payload, 'definition_id', 1, 65535)}
@@ -92,7 +113,7 @@ SELECT JSON_OBJECT('row','definition','id',d.id,'revision',d.revision,'title',d.
 FROM azeroth_chronicles.definition d LEFT JOIN azeroth_chronicles.catalogue_retired r ON r.definition_id=d.id
 ORDER BY d.id LIMIT 64;
 SELECT JSON_OBJECT('row','request','id',id,'definition_id',definition_id,'action',action,
- 'title',title,'status',status,'result',result,'previous_goal',previous_goal,'goal',goal,'when',submitted_utc)
+ 'title',title,'category',IF(action='reorder',kind,''),'ordering',IF(status='pending',ordering,''),'status',status,'result',result,'previous_goal',previous_goal,'goal',goal,'when',submitted_utc)
 FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 32;
 COMMIT;""")
     if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):

@@ -31,6 +31,15 @@
 <p id="manage-status" role="status"></p>
 <div id="manage-content" hidden>
 <p>Catalogue changes take effect at the next worldserver startup. Archived achievements stay in history and appear in the addon's Archived category. They cannot be newly awarded. Requirement changes apply to future awards. Existing awards keep their earned dates, points and original rule revision.</p>
+<section aria-labelledby="catalogue-heading">
+<div class="mast"><h2 id="catalogue-heading">Achievement catalogue</h2>
+<button id="catalogue-create" type="button" class="gold-button">Create achievement</button></div>
+<p>Move achievements up or down within a category, then queue the order for the next worldserver startup.</p>
+<label class="mailbox-tools">Category<select id="catalogue-filter"><option value="">All categories</option></select></label>
+<div id="management-catalogue"></div>
+</section>
+<h2>Achievement editor</h2>
+<a href="#catalogue-heading">Back to catalogue</a>
 <form id="definition-form" class="mailbox-tools">
 <label>Action<select id="action"><option value="create">Create</option><option value="edit">Edit achievement</option><option value="requirement">Change requirement</option><option value="duplicate">Duplicate as draft</option><option value="retire">Archive</option><option value="restore">Restore</option></select></label>
 <label id="pick-label" hidden>Achievement<select id="definition"></select></label>
@@ -53,4 +62,5 @@
 <label id="points-label">Points<input id="points" type="number" min="0" max="250" value="10"></label>
 <button id="queue" class="gold-button" type="submit">Queue change</button>
 <button id="manage-refresh" class="gold-button" type="button">Refresh</button></form>
+
 <h2>Recent changes</h2><ol id="history"></ol></div></main></body></html>

@@ -57,3 +57,18 @@
 .chronicle-table tbody tr:nth-child(odd){background:#bd9e580b}
 .chronicles [hidden]{display:none!important}
 .chronicles #definition-form .mailbox-tools,.chronicles #compare-inputs{margin-bottom:0}
+
+#management-catalogue .order-heading h3{margin:0;font-size:1.15rem;color:var(--chron-gold)}
+#management-catalogue .order-heading{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:1.2rem 0 .55rem}
+#management-catalogue .order-heading h3{margin-right:auto}
+#management-catalogue .order-list{list-style:none;margin:0;padding:0;display:grid;gap:.35rem}
+#management-catalogue .achievement-main{grid-template-columns:36px minmax(0,1fr) auto auto}
+#management-catalogue .order-actions{display:flex;flex-wrap:wrap;justify-content:end;gap:.3rem}
+#management-catalogue .order-actions button{min-width:2rem}
+#management-catalogue button:disabled{opacity:.4;cursor:default}
+@media(max-width:680px){
+ #management-catalogue .achievement-main{grid-template-columns:36px minmax(0,1fr) auto}
+ #management-catalogue .order-actions{grid-column:2/-1;grid-row:2}
+}
+#management-catalogue button{font:inherit;border:1px solid var(--chron-line);background:var(--panel,#242720);color:inherit;border-radius:4px;padding:.35rem .55rem;cursor:pointer}
+#management-catalogue button:hover:not(:disabled){border-color:var(--chron-gold)}
