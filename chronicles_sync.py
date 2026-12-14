@@ -1,0 +1,168 @@
+"""Review A2 catalogue differences and queue validated changes on A3."""
+import hashlib
+import json
+import os
+from pathlib import Path
+from threading import Lock
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from chronicles import realm_id
+from chronicles_management import read_catalogue, submit, validated
+from mysql_access import DatabaseError
+
+PATH = '/api/chronicles/sync'
+DISPLAY = ('title', 'objective', 'icon', 'minutes', 'display_order')
+RULE = ('kind', 'target', 'points')
+LOCK = Lock()
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def destination():
+    if realm_id() != 2:
+        return ''
+    url = os.environ.get('JOURNEY_HUB_CHRONICLES_SYNC_A3', '')
+    if not url:
+        config = Path(__file__).with_name('chronicles-sync-a3.url')
+        if config.is_file():
+            url = config.read_text(encoding='ascii').strip()
+    parsed = urlsplit(url)
+    if (parsed.scheme in ('http', 'https') and parsed.hostname
+            and not parsed.username and not parsed.password and not parsed.path
+            and not parsed.query and not parsed.fragment):
+        return url
+    return ''
+
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def catalogue_version(catalogue):
+    return fingerprint([catalogue['realm'], catalogue['definitions'], catalogue['requests']])
+
+
+def remote(url, path, payload=None, token=None):
+    headers = {'Origin': url}
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode()
+        headers.update({'X-Dashboard-Token': token, 'Content-Type': 'application/json'})
+    try:
+        with build_opener(NoRedirect()).open(Request(url+path, data, headers), timeout=8) as response:
+            return json.loads(response.read(256_000))
+    except (OSError, ValueError) as exc:
+        raise DatabaseError('A3 did not confirm the request. Refresh the sync list before trying again.') from exc
+
+
+def plan(source, target):
+    current = {row['id']: row for row in target['definitions']}
+    copies = {item['definition_id']: item['result'] for item in source['requests']
+              if item['action'] == 'duplicate' and item['status'] == 'applied'}
+    next_id = max(current, default=0) + 1
+    changes = []
+    for row in source['definitions']:
+        id_ = row['id']
+        previous = current.get(id_)
+        display = {key: row[key] for key in DISPLAY}
+        actions, details = [], []
+        error = ''
+        if previous is None:
+            if id_ != next_id:
+                error = 'A3 would assign a different achievement ID.'
+            else:
+                next_id += 1
+            details.append('New achievement')
+            copied = copies.get(id_, '').removeprefix('Copied criterion from achievement ')
+            origin = current.get(int(copied)) if copied.isdecimal() else None
+            if origin and (origin['kind'], origin['target']) == (row['kind'], row['target']):
+                actions.append(dict(action='duplicate', definition_id=origin['id'],
+                                    expected_revision=origin['revision'], goal=row['goal'],
+                                    points=row['points'], **display))
+            else:
+                actions.append(dict(action='create', goal=row['goal'], **display,
+                                    **{key: row[key] for key in RULE}))
+        else:
+            if any(row[key] != previous[key] for key in RULE):
+                error = 'A3 has a different criterion or point value for this ID.'
+            if previous['goal'] != row['goal']:
+                details.append(f"Requirement: {previous['goal']} → {row['goal']}")
+                actions.append(dict(action='requirement', definition_id=id_, goal=row['goal'],
+                                    expected_revision=previous['revision'], objective=row['objective']))
+            changed = [key for key in DISPLAY if row[key] != previous[key]]
+            if changed:
+                details.extend(f"{key.replace('_', ' ').capitalize()}: {previous[key]} → {row[key]}"
+                               for key in changed)
+                actions.append(dict(action='edit', definition_id=id_, **display))
+        if row['retired'] and not previous:
+            actions.append(dict(action='retire', definition_id=id_))
+        elif previous and bool(row['retired']) != bool(previous['retired']):
+            action = 'retire' if row['retired'] else 'restore'
+            details.append('Archive' if row['retired'] else 'Restore')
+            actions.append(dict(action=action, definition_id=id_))
+        if actions or error:
+            try:
+                for action in actions:
+                    validated(action)
+            except ValueError as exc:
+                error = str(exc)
+            changes.append(dict(id=id_, title=row['title'], details=details, actions=actions, error=error,
+                                new=previous is None))
+    return changes
+
+
+def review(url):
+    source = read_catalogue()
+    target = remote(url, '/api/chronicles/manage')
+    if target.get('realm') != 3 or not target.get('canPublish'):
+        raise DatabaseError('A3 catalogue sync is unavailable.')
+    changes = plan(source, target)
+    pending = any(item['status'] == 'pending' for item in target['requests'])
+    return {'changes': changes, 'pending': pending, 'target': catalogue_version(target),
+            'review': fingerprint(changes)}
+
+
+def outgoing(payload=None):
+    url = destination()
+    if not url:
+        raise ValueError('Sync to A3 is disabled on this Hub.')
+    with LOCK:
+        result = review(url)
+        if payload is None:
+            return result
+        ids = payload.get('ids')
+        if (not isinstance(ids, list) or not ids or any(type(id_) is not int for id_ in ids)
+                or len(set(ids)) != len(ids) or payload.get('review') != result['review']
+                or payload.get('target') != result['target'] or result['pending']):
+            raise ValueError('Refresh the list and select changes when A3 has no pending requests.')
+        selected = [item for item in result['changes'] if item['id'] in ids]
+        if len(selected) != len(ids) or any(item['error'] for item in selected):
+            raise ValueError('Select changes that are ready to sync.')
+        new_ids = [item['id'] for item in selected if item['new']]
+        available = [item['id'] for item in result['changes'] if item['new']]
+        if new_ids != available[:len(new_ids)]:
+            raise ValueError('Select new achievements in ID order so A3 assigns matching IDs.')
+        actions = [action for item in selected for action in item['actions']]
+        if len(actions) > 32:
+            raise ValueError('Select fewer changes. A3 can queue 32 requests at a time.')
+        session = remote(url, '/api/session')
+        return remote(url, PATH, {'target': result['target'], 'actions': actions}, session['token'])
+
+
+def incoming(payload):
+    if realm_id() != 3:
+        raise ValueError('Only A3 accepts catalogue sync requests.')
+    with LOCK:
+        target = read_catalogue()
+        if payload.get('target') != catalogue_version(target) or any(
+                item['status'] == 'pending' for item in target['requests']):
+            raise ValueError('The A3 catalogue changed. Refresh the A2 review.')
+        actions = payload.get('actions')
+        if not isinstance(actions, list) or not 1 <= len(actions) <= 32 or any(
+                not isinstance(action, dict) for action in actions):
+            raise ValueError('Send up to 32 catalogue requests.')
+        return submit(actions)

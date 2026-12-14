@@ -21,6 +21,7 @@ import os
 
 import chronicles
 import chronicles_management
+import chronicles_sync
 from combat_dashboard import CombatDashboard
 from combat_admin import CombatAdminSessions
 
@@ -475,8 +476,12 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                             return
                         result = combat_dashboard.write(route, payload)
                     self.json_response(200, result)
+                elif path == chronicles_sync.PATH:
+                    handler = chronicles_sync.incoming if chronicles.realm_id() == 3 else chronicles_sync.outgoing
+                    self.json_response(200, handler(payload))
                 elif path == '/api/chronicles/manage':
-                    self.json_response(200, chronicles_management.submit(payload))
+                    with chronicles_sync.LOCK:
+                        self.json_response(200, chronicles_management.submit(payload))
                 elif path == '/api/guild-tax/rate':
                     try:
                         count = save_rates(payload, current_guilds)
@@ -826,9 +831,19 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                     self.json_response(400, {'error': str(exc)})
                 except (DatabaseError, OSError):
                     self.json_response(503, {'error': 'Chronicles comparison is unavailable on this realm.'})
+            elif path == chronicles_sync.PATH:
+                try:
+                    if not chronicles_sync.destination():
+                        self.json_response(404, {'error': 'Sync to A3 is disabled on this Hub.'})
+                    else:
+                        self.json_response(200, chronicles_sync.outgoing())
+                except (DatabaseError, OSError):
+                    self.json_response(503, {'error': 'The A3 catalogue is unavailable.'})
             elif path == '/api/chronicles/manage':
                 try:
-                    self.json_response(200, chronicles_management.read_catalogue())
+                    data = chronicles_management.read_catalogue()
+                    data['canSync'] = bool(chronicles_sync.destination())
+                    self.json_response(200, data)
                 except (DatabaseError, OSError):
                     self.json_response(503, {'error': 'Chronicles catalogue management is unavailable on this realm.'})
             elif path == '/api/chronicles':

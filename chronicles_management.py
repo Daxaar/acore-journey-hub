@@ -118,7 +118,7 @@ FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 32;
 COMMIT;""")
     if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):
         raise DatabaseError('Chronicles editor realm mismatch.')
-    return {'definitions': [r for r in rows if r.get('row') == 'definition'],
+    return {'realm': realm, 'definitions': [r for r in rows if r.get('row') == 'definition'],
             'requests': [r for r in rows if r.get('row') == 'request'],
             'canPublish': bool((os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER') or
                                 os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DEFAULTS')))}
@@ -129,7 +129,8 @@ def sql_value(value):
 
 
 def submit(payload, run=subprocess.run):
-    item = validated(payload)
+    batch = isinstance(payload, list)
+    items = [validated(item) for item in (payload if batch else [payload])]
     realm = realm_id()
     docker_file = os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER')
     filename = docker_file or os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DEFAULTS')
@@ -140,9 +141,18 @@ def submit(payload, run=subprocess.run):
             or secret_file.stat().st_uid != os.getuid() or secret_file.stat().st_mode & 0o077):
         raise DatabaseError('The Chronicle catalogue writer file has unsafe permissions.')
     # The separate SQL identity can queue requests and verify the realm. It cannot publish.
-    sql = ('INSERT INTO catalogue_request ('+','.join(item)+') SELECT '+','.join(map(sql_value,item.values()))+
-           f" WHERE EXISTS(SELECT 1 FROM installation WHERE singleton=1 AND realm={realm} AND version_no=1)"
-           " AND (SELECT COUNT(*) FROM catalogue_request WHERE status='pending')<32; SELECT ROW_COUNT();")
+    capacity = 0 if batch else 31
+    statements = [
+        "START TRANSACTION;",
+        f"SET @allowed = EXISTS(SELECT 1 FROM installation WHERE singleton=1 AND realm={realm} AND version_no=1)"
+        f" AND (SELECT COUNT(*) FROM catalogue_request WHERE status='pending')<={capacity};",
+        "SET @queued = 0;",
+    ]
+    for item in items:
+        statements.append('INSERT INTO catalogue_request ('+','.join(item)+') SELECT '+
+                          ','.join(map(sql_value,item.values()))+' WHERE @allowed;')
+        statements.append("SET @queued = @queued + ROW_COUNT();")
+    sql = '\n'.join(statements + ["COMMIT;", "SELECT @queued;"])
     env = {'PATH':'/usr/bin:/bin','HOME':str(Path.home())}
     if docker_file:
         secret = secret_file.read_text(encoding='ascii').strip()
@@ -164,6 +174,6 @@ def submit(payload, run=subprocess.run):
         result = run(command, input=sql, capture_output=True, text=True, timeout=5, env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise DatabaseError('Chronicles catalogue request could not be confirmed.') from exc
-    if result.returncode or result.stdout.strip() != '1':
+    if result.returncode or result.stdout.strip() != str(len(items)):
         raise DatabaseError('Chronicles catalogue request could not be queued. Check the realm and pending list.')
     return {'ok': True}

@@ -46,6 +46,65 @@
     if(!response.ok)throw Error(data.error||'Chronicles management unavailable.');
     return data;
   }
+  function showSync(){
+    if ($('chronicles-sync')) return;
+    const section=document.createElement('section');
+    section.id='chronicles-sync';
+    const heading=document.createElement('h2');
+    heading.textContent='Sync to A3';
+    const review=document.createElement('button');
+    review.type='button';
+    review.textContent='Review changes';
+    const list=document.createElement('div');
+    const message=document.createElement('p');
+    message.setAttribute('role','status');
+    const send=document.createElement('button');
+    send.type='button';
+    send.textContent='Sync selected to A3';
+    send.hidden=true;
+    section.append(heading,review,message,list,send);
+    $('manage-content').prepend(section);
+    let snapshot;
+    const selected=()=>Array.from(list.querySelectorAll('input:checked'),box=>Number(box.value));
+    list.addEventListener('change',()=>{send.disabled=!selected().length;});
+    async function refresh(){
+      review.disabled=true;
+      send.hidden=true;
+      list.replaceChildren();
+      try {
+        snapshot=await request('/api/chronicles/sync');
+        message.textContent=snapshot.pending?'A3 has changes queued for its next worldserver startup.':
+          snapshot.changes.length?'Choose the catalogue changes to queue on A3.':'The catalogues match.';
+        for(const change of snapshot.changes){
+          const label=document.createElement('label');
+          const checkbox=document.createElement('input');
+          checkbox.type='checkbox';
+          checkbox.value=change.id;
+          checkbox.disabled=snapshot.pending||!!change.error;
+          label.append(checkbox,document.createTextNode(' '+change.title));
+          const detail=document.createElement('p');
+          detail.textContent=[...change.details,change.error].filter(Boolean).join(' · ');
+          const row=document.createElement('div');
+          row.append(label,detail);
+          list.append(row);
+        }
+        send.hidden=snapshot.pending||!snapshot.changes.some(change=>!change.error);
+        send.disabled=true;
+      } catch(error){message.textContent=error.message;}
+      finally {review.disabled=false;}
+    }
+    review.addEventListener('click',refresh);
+    send.addEventListener('click',async()=>{
+      send.disabled=review.disabled=true;
+      try {
+        await request('/api/chronicles/sync',{ids:selected(),review:snapshot.review,target:snapshot.target});
+        await refresh();
+      } catch(error){
+        message.textContent=error.message;
+        review.disabled=false;
+      }
+    });
+  }
   function fields(){
     const action=$('action').value;
     $('pick-label').hidden=action==='create';
@@ -243,6 +302,7 @@
       }
       if(!data.requests.length){const entry=document.createElement('li');entry.textContent='No catalogue changes recorded.';list.append(entry);}
       $('manage-content').hidden=false;canPublish=data.canPublish;
+      if(data.canSync)showSync();
       renderCatalogue();
       report(data.canPublish?'':'The catalogue writer is unavailable on this Hub.');
       fill();
