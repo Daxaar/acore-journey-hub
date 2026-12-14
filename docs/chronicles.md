@@ -7,3 +7,9 @@ Set CHRONICLES_REALM to 2 or 3 for this Hub process only. The existing snapshot 
 Browse /chronicles and enter a character name to see progress, award dates and separate Player and Assisted history. In-game tracking is managed by the addon and requires no Hub database writer. The board reports the latest realm coverage gap when available. The Hub read account requires SELECT on the module tables it queries.
 
 The previous tracking endpoint and connection to the restricted tracking user are retired in this Hub. Keep the old tracking rows for the first import by each character's updated addon. The old server protocol remains available to older clients during the transition. Revoke the former Hub tracking writer and retire its launcher settings after rollout verification and the chosen rollback window. Award progress, recovery coverage and definition data use their existing storage.
+
+## Fishing achievements with daily time windows
+
+In **Manage achievements**, choose **Create achievement** and select **Fish caught in a time window**, or choose **Duplicate** beside a timed achievement such as **Fish Before Breakfast**. A duplicate starts with the source's title, description, goal, points and times. Rename it, update its description and change the times as needed. For **Fish after Dinner**, set the start to 19:00 and end to 22:00. Queue the change for the next worldserver startup.
+
+The window uses server time. It includes the start and excludes the end. An end earlier than the start wraps past midnight. Start and end must differ. A copy with a different window is queued as a new achievement. Existing achievements keep their original windows, progress and awards. **Change requirement** adjusts the threshold on an existing achievement.

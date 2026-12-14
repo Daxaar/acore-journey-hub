@@ -113,7 +113,7 @@ SELECT JSON_OBJECT('row','definition','id',d.id,'revision',d.revision,'title',d.
 FROM azeroth_chronicles.definition d LEFT JOIN azeroth_chronicles.catalogue_retired r ON r.definition_id=d.id
 ORDER BY d.id LIMIT 64;
 SELECT JSON_OBJECT('row','request','id',id,'definition_id',definition_id,'action',action,
- 'title',title,'category',IF(action='reorder',kind,''),'ordering',IF(status='pending',ordering,''),'status',status,'result',result,'previous_goal',previous_goal,'goal',goal,'when',submitted_utc)
+ 'title',title,'category',IF(action='reorder',kind,''),'ordering',IF(action='reorder',IF(status='pending',ordering,''),''),'status',status,'result',result,'previous_goal',previous_goal,'goal',goal,'when',submitted_utc)
 FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 32;
 COMMIT;""")
     if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):

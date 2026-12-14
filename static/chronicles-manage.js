@@ -33,8 +33,10 @@
         ' · Existing awards are preserved. Update the description if it mentions the old threshold.';
     }
     if(copying)$('correction-note').textContent=row?
-      'Unsaved copy of '+row.title+'. The new achievement uses the same criterion'+
-      (supported?'.': ' and fixed steps.')+' Existing awards are never copied.':'Choose an achievement to copy.';
+      'Unsaved copy of '+row.title+'. '+(row.kind==='fish_window'?
+        'You can set a different daily window. Update the description to match.':
+        'The new achievement uses the same criterion'+(supported?'.':' and fixed steps.'))+
+      ' Existing awards are never copied.':'Choose an achievement to copy.';
   }
   function report(value){$('manage-status').textContent=value||'';}
   async function request(path,body){
@@ -53,9 +55,10 @@
     $('correction-description-label').hidden=action!=='requirement';
     $('points-label').hidden=action!=='create'&&action!=='duplicate';
     $('rule-fields').hidden=action!=='create';
-    const timed=$('kind').value==='fish_window';
-    $('target-label').hidden=timed;
-    $('start-label').hidden=$('end-label').hidden=!timed;
+    const createWindow=action==='create'&&$('kind').value==='fish_window';
+    const copyWindow=action==='duplicate'&&chosen()?.kind==='fish_window';
+    $('target-label').hidden=createWindow;
+    $('time-window').hidden=!(createWindow||copyWindow);
   }
   function options(){
     const kind=$('kind').value;
@@ -76,12 +79,17 @@
         $('title').value=row.title.length<=53?row.title+' (copy)':row.title;
         $('points').value=row.points;
         $('correction-goal').value=row.goal;
+        if(row.kind==='fish_window'){
+          $('start').value=clockTime(Math.floor(row.target/1440));
+          $('end').value=clockTime(row.target%1440);
+        }
       }
     }
     if(action==='requirement'){
       $('correction-goal').value=row?.goal||'';
       $('correction-description').value=row?.objective||'';
     }
+    fields();
     correction();
   }
   function categoryOf(achievement){
@@ -193,6 +201,14 @@
         addNode(points,'span','points');
         const actions=addNode(main,'div',null,'order-actions');
         actionButton(actions,'Edit','Edit '+row.title,()=>scrollToEdit(id));
+        if(row.kind==='fish_window'){
+          actionButton(actions,'Duplicate','Duplicate '+row.title,()=>{
+            $('action').value='duplicate';
+            $('definition').value=String(id);
+            fill();
+            $('title').focus();
+          });
+        }
         if(category!=='withheld'&&rows.length>1){
           actionButton(actions,'↑','Move '+row.title+' up',()=>move(category,base,id,index,-1),
             !reorderable||index===0).id='order-'+id+'-up';
@@ -235,6 +251,14 @@
       report(error.message);
     }
   }
+  function clockTime(minutes){
+    return [Math.floor(minutes/60),minutes%60].map(part=>String(part).padStart(2,'0')).join(':');
+  }
+  function windowTarget(){
+    const start=minutes($('start').value),end=minutes($('end').value);
+    if(start===end)throw Error('Choose different start and end times.');
+    return start*1440+end;
+  }
   function minutes(value){
     if(!/^\d\d:\d\d$/.test(value))throw Error('Enter both times.');
     const [hours,min]=value.split(':').map(Number);
@@ -266,12 +290,23 @@
         payload.goal=Number($('correction-goal').value);
         payload.points=Number($('points').value);
         payload.expected_revision=row.revision;
+        if(row.kind==='fish_window'){
+          const target=windowTarget();
+          if(target!==row.target){
+            // A different window is a fresh fishing rule with no source progress.
+            payload.action='create';
+            payload.kind=row.kind;
+            payload.target=target;
+            delete payload.definition_id;
+            delete payload.expected_revision;
+          }
+        }
       }
       if(action==='create'){
         payload.kind=$('kind').value;
         payload.goal=Number($('goal').value);
         payload.points=Number($('points').value);
-        payload.target=payload.kind==='fish_window'?minutes($('start').value)*1440+minutes($('end').value):Number($('target').value);
+        payload.target=payload.kind==='fish_window'?windowTarget():Number($('target').value);
       }
       await request('/api/chronicles/manage',payload);
       await load();

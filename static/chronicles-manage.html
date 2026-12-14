@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage achievements · Azeroth Chronicles</title><link rel="icon" href="/emblem.svg">
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css">
-<script src="/appearance.js"></script><script src="/chronicles-manage.js" defer></script></head>
+<script src="/appearance.js"></script><script src="/chronicles-manage.js?v=2" defer></script></head>
 <body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
 <div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
 <nav class="page-nav" aria-label="Pages">
@@ -55,10 +55,14 @@
 <span id="rule-fields" class="mailbox-tools">
 <label>Criterion<select id="kind"></select></label>
 <label id="target-label">Target<select id="target"></select></label>
-<label id="start-label" hidden>From<input id="start" type="time" value="05:00"></label>
-<label id="end-label" hidden>Until<input id="end" type="time" value="08:00"></label>
 <label>Goal<input id="goal" type="number" min="1" max="1000000" value="1"></label>
 </span>
+<fieldset id="time-window" hidden>
+<legend>Daily window (server time)</legend>
+<label>Start time<input id="start" type="time" value="05:00"></label>
+<label>End time<input id="end" type="time" value="08:00"></label>
+<p>Start is included and end is excluded. An earlier end time falls on the next day.</p>
+</fieldset>
 <label id="points-label">Points<input id="points" type="number" min="0" max="250" value="10"></label>
 <button id="queue" class="gold-button" type="submit">Queue change</button>
 <button id="manage-refresh" class="gold-button" type="button">Refresh</button></form>
