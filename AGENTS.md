@@ -2,12 +2,8 @@
 
 - **AzerothCore databases, game-server files and game services are always off limits for changes.** The Hub may only issue read-only game queries. Hub backup/update/restore tools must operate solely on the Hub installation and its local databases, never export/restore game databases or modify/restart game servers.
 
-- **Treat `character-hub-live` as ALWAYS read-only. Never create, edit, replace, delete, deploy,
-  or otherwise change code, data, configuration, databases, assets or any other files in that folder.**
-  Read existing files only to inspect or copy them into an isolated preview. Do not run the application,
-  setup scripts, asset generators or package watchers from that folder, or point writable preview paths
-  or symlinks into it. All development, generated artifacts and testing writes belong in the checkout
-  or an isolated preview directory. The user manages live deployments themselves.
+- **A2 Hub testing.** Develop in `/home/darren/chronicles-r1/hub`. Deploy intended Hub changes directly to the active A2 installation at `/home/darren/journey-hub` (port `8765`) for testing. Back up affected installation files and restart the Hub if required. Verify the changed page and its API on A2. Use an isolated preview when the task calls for one.
+- Treat any separate `character-hub-live` directory as read-only. Keep A3 on port `8766` separate from A2 testing.
 
 - Before editing, make a timestamped backup under `backups/`, excluding other backups, build output,
   caches and private tool directories. Capture every running SQLite database with its online backup API,
@@ -23,12 +19,3 @@
 - Link displayed game records with known types and IDs to their Wowhead WotLK pages; preserve dashboard detail actions and use the shared wowheadLink helper for new UI.
 - Quest names should open the dashboard quest log in All Quests world-search mode, with a separate ↗ Wowhead link; use questLinks for new quest references.
 - Keep tooltip text plain; database and dashboard links belong on the underlying page, not inside tooltips.
-
-- After completing each change, run `.venv/bin/python preview.py` from the checkout (or `python3 preview.py`
-  if no virtual environment exists). This rebuilds the clean package and starts/restarts the isolated test
-  server at `http://localhost:8766`, using copies of configuration, groups, assets and online SQLite backups
-  from the sibling `character-hub-live` installation. Use `--live /path/to/installation` if needed.
-- Verify the preview responds before reporting completion and include a clickable link to the relevant
-  preview page in the final response. Keep the preview running for the user to test. Never deploy changes
-  into the live installation as part of this preview workflow. Preview state is disposable and is refreshed
-  from live data on each run; do not copy preview changes back into live storage.
