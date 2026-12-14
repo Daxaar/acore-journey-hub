@@ -58,7 +58,7 @@
     if(a.minutes)tags.push('~'+a.minutes+' min');
     if(a.player)tags.push('Earned '+String(a.player).slice(0,10));
     if(a.assisted)tags.push('Assisted '+String(a.assisted).slice(0,10));
-    if(a.retired)tags.push('Retired');
+    if(a.retired)tags.push('Archived');
     else if(!a.available&&!a.player&&!a.assisted)tags.push('Unavailable');
     node(name,'small',tags.join(' · '),'achievement-tags');
     const progress=node(main,'div',null,'achievement-progress');

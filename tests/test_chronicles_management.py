@@ -26,6 +26,15 @@ class ChronicleManagementTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 management.validated({**draft,**invalid})
 
+    def test_duplicate_submission_keeps_source_and_new_draft_separate(self):
+        draft = dict(action='duplicate',definition_id=23,expected_revision=2,
+                     title='Catch twenty fish',objective='You know what to do.',icon='INV_Misc_Fish_02',
+                     minutes=15,goal=20,points=10)
+        self.assertEqual(management.validated(draft),draft)
+        self.assertNotIn('kind',management.validated({**draft,'kind':'fish_junk'}))
+        with self.assertRaises(ValueError):
+            management.validated({**draft,'expected_revision':0})
+
     @patch.dict('os.environ', {'CHRONICLES_REALM':'2'})
     def test_comparison_uses_one_query_and_competition_rank(self):
         def character(name, guid):

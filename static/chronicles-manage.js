@@ -15,16 +15,21 @@
   const correctionTypes = new Set([...Object.keys(types),'fish_filtered']);
   function chosen(){return definitions.find(item=>String(item.id)===$('definition').value);}
   function correction(){
-    const row=chosen(), changing=$('action').value==='requirement';
+    const row=chosen(),action=$('action').value, changing=action==='requirement', copying=action==='duplicate';
     const supported=row&&correctionTypes.has(row.kind);
     const goal=Number($('correction-goal').value);
-    $('queue').disabled=!canPublish||(changing&&(!supported||!Number.isInteger(goal)||goal<1||goal===row.goal));
+    $('correction-goal').disabled=copying&&!supported;
+    $('queue').disabled=!canPublish||((changing||copying)&&(!row||!Number.isInteger(goal)||goal<1||
+      (changing&&(!supported||goal===row.goal))));
     if(changing){
       const unit=row?.kind==='character_state'&&row.target===1?'Level ':'';
       $('correction-note').textContent=!supported?'This achievement has a fixed set of criteria.':
         unit+row.goal+' → '+(goal>0?unit+goal:'enter a new threshold')+
         ' · Existing awards are preserved. Update the description if it mentions the old threshold.';
     }
+    if(copying)$('correction-note').textContent=row?
+      'Unsaved copy of '+row.title+'. The new achievement uses the same criterion'+
+      (supported?'.': ' and fixed steps.')+' Existing awards are never copied.':'Choose an achievement to copy.';
   }
   function report(value){$('manage-status').textContent=value||'';}
   async function request(path,body){
@@ -37,8 +42,10 @@
   function fields(){
     const action=$('action').value;
     $('pick-label').hidden=action==='create';
-    $('display-fields').hidden=action!=='create'&&action!=='edit';
-    $('correction-label').hidden=$('correction-note').hidden=$('correction-description-label').hidden=action!=='requirement';
+    $('display-fields').hidden=!['create','edit','duplicate'].includes(action);
+    $('correction-label').hidden=$('correction-note').hidden=!['requirement','duplicate'].includes(action);
+    $('correction-description-label').hidden=action!=='requirement';
+    $('points-label').hidden=action!=='create'&&action!=='duplicate';
     $('rule-fields').hidden=action!=='create';
     const timed=$('kind').value==='fish_window';
     $('target-label').hidden=timed;
@@ -51,7 +58,14 @@
   }
   function fill(){
     const row=chosen(),action=$('action').value;
-    if(action==='edit'&&row)for(const key of ['title','objective','icon','minutes'])$(key).value=row[key];
+    if((action==='edit'||action==='duplicate')&&row){
+      for(const key of ['title','objective','icon','minutes'])$(key).value=row[key];
+      if(action==='duplicate'){
+        $('title').value=row.title.length<=53?row.title+' (copy)':row.title;
+        $('points').value=row.points;
+        $('correction-goal').value=row.goal;
+      }
+    }
     if(action==='requirement'){
       $('correction-goal').value=row?.goal||'';
       $('correction-description').value=row?.objective||'';
@@ -63,12 +77,12 @@
       const data=await request('/api/chronicles/manage');
       definitions=data.definitions;
       const selected=$('definition').value;
-      $('definition').replaceChildren(...definitions.map(d=>new Option(d.title+(d.retired?' (retired)':''),d.id)));
+      $('definition').replaceChildren(...definitions.map(d=>new Option(d.title+(d.archived?' (archived)':d.retired?' (withheld)':''),d.id)));
       if(definitions.some(d=>String(d.id)===selected))$('definition').value=selected;
       const list=$('history');list.replaceChildren();
       for(const item of data.requests){
         const entry=document.createElement('li');
-        for(const [tag,value] of [['time',String(item.when).slice(0,19)+' UTC'],['strong',item.title||'Achievement '+item.definition_id],['span',item.action+' · '+item.status],['span',item.result]]){
+        for(const [tag,value] of [['time',String(item.when).slice(0,19)+' UTC'],['strong',item.title||'Achievement '+item.definition_id],['span',(item.action==='retire'?'archive':item.action)+' · '+item.status],['span',item.result]]){
           const cell=document.createElement(tag);cell.textContent=value;entry.append(cell);
         }
         list.append(entry);
@@ -94,7 +108,7 @@
     try{
       const action=$('action').value,payload={action};
       if(action!=='create')payload.definition_id=Number($('definition').value);
-      if(action==='create'||action==='edit'){
+      if(['create','edit','duplicate'].includes(action)){
         for(const key of ['title','objective','icon'])payload[key]=$(key).value;
         payload.minutes=Number($('minutes').value);
       }
@@ -105,6 +119,13 @@
         payload.expected_revision=row.revision;
         payload.objective=$('correction-description').value.trim();
         if(payload.goal===row.goal)throw Error('Enter a different threshold.');
+      }
+      if(action==='duplicate'){
+        const row=chosen();
+        if(!row)throw Error('Choose an achievement to copy.');
+        payload.goal=Number($('correction-goal').value);
+        payload.points=Number($('points').value);
+        payload.expected_revision=row.revision;
       }
       if(action==='create'){
         payload.kind=$('kind').value;

@@ -30,9 +30,9 @@
 <main class="chronicles"><a href="/chronicles">Azeroth Chronicles</a><h1>Manage achievements</h1>
 <p id="manage-status" role="status"></p>
 <div id="manage-content" hidden>
-<p>Catalogue changes take effect at the next worldserver startup. Retired achievements stay in history. Requirement changes apply to future awards. Existing awards keep their earned dates, points and original rule revision.</p>
+<p>Catalogue changes take effect at the next worldserver startup. Archived achievements stay in history and appear in the addon's Archived category. They cannot be newly awarded. Requirement changes apply to future awards. Existing awards keep their earned dates, points and original rule revision.</p>
 <form id="definition-form" class="mailbox-tools">
-<label>Action<select id="action"><option value="create">Create</option><option value="edit">Edit description</option><option value="requirement">Change requirement</option><option value="retire">Retire</option><option value="restore">Restore</option></select></label>
+<label>Action<select id="action"><option value="create">Create</option><option value="edit">Edit description</option><option value="requirement">Change requirement</option><option value="duplicate">Duplicate as draft</option><option value="retire">Archive</option><option value="restore">Restore</option></select></label>
 <label id="pick-label" hidden>Achievement<select id="definition"></select></label>
 <span id="display-fields" class="mailbox-tools">
 <label>Title<input id="title" maxlength="60"></label><label>Description<input id="objective" maxlength="220"></label>
@@ -47,8 +47,8 @@
 <label id="start-label" hidden>From<input id="start" type="time" value="05:00"></label>
 <label id="end-label" hidden>Until<input id="end" type="time" value="08:00"></label>
 <label>Goal<input id="goal" type="number" min="1" max="1000000" value="1"></label>
-<label>Points<input id="points" type="number" min="0" max="250" value="10"></label>
 </span>
+<label id="points-label">Points<input id="points" type="number" min="0" max="250" value="10"></label>
 <button id="queue" class="gold-button" type="submit">Queue change</button>
 <button id="manage-refresh" class="gold-button" type="button">Refresh</button></form>
 <h2>Recent changes</h2><ol id="history"></ol></div></main></body></html>
