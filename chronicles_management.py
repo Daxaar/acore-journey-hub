@@ -40,7 +40,7 @@ def display_text(payload, key, limit):
 
 def validated(payload):
     action = payload.get('action')
-    if action not in ('create', 'edit', 'retire', 'restore'):
+    if action not in ('create', 'edit', 'retire', 'restore', 'requirement'):
         raise ValueError('Choose a catalogue action.')
     item = {'action': action, 'definition_id': 0 if action == 'create' else bounded(payload, 'definition_id', 1, 65535)}
     if action in ('create', 'edit'):
@@ -48,6 +48,11 @@ def validated(payload):
                     icon=display_text(payload, 'icon', 60), minutes=bounded(payload, 'minutes', 0, 1440))
         if not re.fullmatch('[A-Za-z0-9_]+', item['icon']):
             raise ValueError('Use an in-game icon texture name.')
+    if action == 'requirement':
+        item.update(goal=bounded(payload, 'goal', 1, 1_000_000),
+                    expected_revision=bounded(payload, 'expected_revision', 1, 65534))
+        if payload.get('objective') not in (None, ''):
+            item['objective'] = display_text(payload, 'objective', 220)
     if action == 'create':
         kind = payload.get('kind')
         if not isinstance(kind, str) or kind not in TYPES:
@@ -75,12 +80,12 @@ def read_catalogue(reader=read_inventory_sql):
         raise DatabaseError('Chronicles is not configured for this realm.')
     rows = reader(PREFIX + f"""
 SELECT JSON_OBJECT('row','realm','id',realm) FROM azeroth_chronicles.installation WHERE singleton=1 AND realm={realm};
-SELECT JSON_OBJECT('row','definition','id',d.id,'title',d.title,'objective',d.objective,'kind',d.kind,
+SELECT JSON_OBJECT('row','definition','id',d.id,'revision',d.revision,'title',d.title,'objective',d.objective,'kind',d.kind,
  'target',d.target,'goal',d.goal,'points',d.points,'icon',d.icon,'minutes',d.minutes,'retired',r.definition_id IS NOT NULL)
 FROM azeroth_chronicles.definition d LEFT JOIN azeroth_chronicles.catalogue_retired r ON r.definition_id=d.id
 ORDER BY d.id LIMIT 64;
 SELECT JSON_OBJECT('row','request','id',id,'definition_id',definition_id,'action',action,
- 'title',title,'status',status,'result',result,'when',submitted_utc)
+ 'title',title,'status',status,'result',result,'previous_goal',previous_goal,'goal',goal,'when',submitted_utc)
 FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 32;
 COMMIT;""")
     if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):

@@ -11,7 +11,21 @@
     fish_junk:['Fishing junk',[[0,'Anywhere']]],
     character_state:['Saved character progress',[[1,'Level'],[2,'Gold held'],[3,'Played days'],[4,'Distinct quests'],[5,'Lowest base Fishing, Cooking and First Aid skill']]]
   };
-  let token='', definitions=[];
+  let token='', definitions=[], canPublish=false;
+  const correctionTypes = new Set([...Object.keys(types),'fish_filtered']);
+  function chosen(){return definitions.find(item=>String(item.id)===$('definition').value);}
+  function correction(){
+    const row=chosen(), changing=$('action').value==='requirement';
+    const supported=row&&correctionTypes.has(row.kind);
+    const goal=Number($('correction-goal').value);
+    $('queue').disabled=!canPublish||(changing&&(!supported||!Number.isInteger(goal)||goal<1||goal===row.goal));
+    if(changing){
+      const unit=row?.kind==='character_state'&&row.target===1?'Level ':'';
+      $('correction-note').textContent=!supported?'This achievement has a fixed set of criteria.':
+        unit+row.goal+' → '+(goal>0?unit+goal:'enter a new threshold')+
+        ' · Existing awards are preserved. Update the description if it mentions the old threshold.';
+    }
+  }
   function report(value){$('manage-status').textContent=value||'';}
   async function request(path,body){
     const options=body?{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Token':token},body:JSON.stringify(body)}:{cache:'no-store'};
@@ -23,7 +37,8 @@
   function fields(){
     const action=$('action').value;
     $('pick-label').hidden=action==='create';
-    $('display-fields').hidden=action==='retire'||action==='restore';
+    $('display-fields').hidden=action!=='create'&&action!=='edit';
+    $('correction-label').hidden=$('correction-note').hidden=$('correction-description-label').hidden=action!=='requirement';
     $('rule-fields').hidden=action!=='create';
     const timed=$('kind').value==='fish_window';
     $('target-label').hidden=timed;
@@ -35,9 +50,13 @@
     fields();
   }
   function fill(){
-    const row=definitions.find(item=>String(item.id)===$('definition').value);
-    if($('action').value!=='edit'||!row)return;
-    for(const key of ['title','objective','icon','minutes'])$(key).value=row[key];
+    const row=chosen(),action=$('action').value;
+    if(action==='edit'&&row)for(const key of ['title','objective','icon','minutes'])$(key).value=row[key];
+    if(action==='requirement'){
+      $('correction-goal').value=row?.goal||'';
+      $('correction-description').value=row?.objective||'';
+    }
+    correction();
   }
   async function load(){
     try{
@@ -55,7 +74,7 @@
         list.append(entry);
       }
       if(!data.requests.length){const entry=document.createElement('li');entry.textContent='No catalogue changes recorded.';list.append(entry);}
-      $('manage-content').hidden=false;$('queue').disabled=!data.canPublish;
+      $('manage-content').hidden=false;canPublish=data.canPublish;
       report(data.canPublish?'':'The catalogue writer is unavailable on this Hub.');
       fill();
     }catch(error){
@@ -79,6 +98,14 @@
         for(const key of ['title','objective','icon'])payload[key]=$(key).value;
         payload.minutes=Number($('minutes').value);
       }
+      if(action==='requirement'){
+        const row=chosen();
+        if(!row||!correctionTypes.has(row.kind))throw Error('Choose an achievement with an editable threshold.');
+        payload.goal=Number($('correction-goal').value);
+        payload.expected_revision=row.revision;
+        payload.objective=$('correction-description').value.trim();
+        if(payload.goal===row.goal)throw Error('Enter a different threshold.');
+      }
       if(action==='create'){
         payload.kind=$('kind').value;
         payload.goal=Number($('goal').value);
@@ -88,12 +115,13 @@
       await request('/api/chronicles/manage',payload);
       await load();
       report('Change queued for the next worldserver startup.');
-    }catch(error){button.disabled=false;report(error.message);}
+    }catch(error){correction();report(error.message);}
   };
   for(const [kind,[label]] of Object.entries(types))$('kind').add(new Option(label,kind));
   $('kind').onchange=options;
   $('action').onchange=()=>{fields();fill();};
   $('definition').onchange=fill;
+  $('correction-goal').oninput=correction;
   $('manage-refresh').onclick=load;
   options();
   request('/api/session').then(session=>{token=session.token;return load();}).catch(error=>report(error.message));

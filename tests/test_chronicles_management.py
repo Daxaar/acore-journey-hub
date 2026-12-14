@@ -18,6 +18,14 @@ class ChronicleManagementTests(unittest.TestCase):
         self.assertNotIn('goal',edit)
         self.assertNotIn('points',edit)
 
+    def test_threshold_correction_is_revision_guarded(self):
+        draft = dict(action='requirement',definition_id=26,expected_revision=1,
+                     goal=60,objective='Reach level 60')
+        self.assertEqual(management.validated(draft),draft)
+        for invalid in (dict(expected_revision=0),dict(goal=0),dict(goal=True),dict(objective='New|text')):
+            with self.assertRaises(ValueError):
+                management.validated({**draft,**invalid})
+
     @patch.dict('os.environ', {'CHRONICLES_REALM':'2'})
     def test_comparison_uses_one_query_and_competition_rank(self):
         def character(name, guid):

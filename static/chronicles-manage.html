@@ -30,14 +30,17 @@
 <main class="chronicles"><a href="/chronicles">Azeroth Chronicles</a><h1>Manage achievements</h1>
 <p id="manage-status" role="status"></p>
 <div id="manage-content" hidden>
-<p>Catalogue changes take effect at the next worldserver startup. Retired achievements stay in history. Existing rules and points are preserved.</p>
+<p>Catalogue changes take effect at the next worldserver startup. Retired achievements stay in history. Requirement changes apply to future awards. Existing awards keep their earned dates, points and original rule revision.</p>
 <form id="definition-form" class="mailbox-tools">
-<label>Action<select id="action"><option value="create">Create</option><option value="edit">Edit description</option><option value="retire">Retire</option><option value="restore">Restore</option></select></label>
+<label>Action<select id="action"><option value="create">Create</option><option value="edit">Edit description</option><option value="requirement">Change requirement</option><option value="retire">Retire</option><option value="restore">Restore</option></select></label>
 <label id="pick-label" hidden>Achievement<select id="definition"></select></label>
 <span id="display-fields" class="mailbox-tools">
 <label>Title<input id="title" maxlength="60"></label><label>Description<input id="objective" maxlength="220"></label>
 <label>Icon<input id="icon" value="INV_Misc_Book_09" maxlength="60"></label><label>Minutes<input id="minutes" type="number" min="0" max="1440" value="0"></label>
 </span>
+<label id="correction-description-label" hidden>Updated description<input id="correction-description" maxlength="220" placeholder="Optional"></label>
+<label id="correction-label" hidden>New threshold<input id="correction-goal" type="number" min="1" max="1000000"></label>
+<p id="correction-note" hidden></p>
 <span id="rule-fields" class="mailbox-tools">
 <label>Criterion<select id="kind"></select></label>
 <label id="target-label">Target<select id="target"></select></label>
