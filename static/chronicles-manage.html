@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manage achievements · Azeroth Chronicles</title><link rel="icon" href="/emblem.svg">
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css">
+<script src="/appearance.js"></script><script src="/chronicles-manage.js" defer></script></head>
+<body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
+<div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
+<nav class="page-nav" aria-label="Pages">
+      <a class="page-switch" href="/">Dashboard</a>
+      <a class="page-switch" href="/armory">Armory</a>
+      <a class="page-switch" href="/gear-planner">Gear Planner</a>
+      <a class="page-switch" href="/inventory">Inventory</a>
+      <a class="page-switch" href="/quest-log">Quest log</a>
+      <a class="page-switch" href="/training">What’s Training</a>
+      <a class="page-switch" href="/professions">Professions</a>
+      <a class="page-switch" href="/auctions">Auction House</a>
+      <a class="page-switch" href="/forever-auctions">Forever Auction House</a>
+      <a class="page-switch" href="/journal">Journal</a>
+      <a class="page-switch" href="/sql">SQL explorer</a>
+      <a class="page-switch" href="/combat-log">Combat Log</a>
+      <a class="page-switch" href="/transactions">Transactions</a>
+      <a class="page-switch" href="/mailbox">Mailbox</a>
+      <a class="page-switch" href="/live-world">Live World</a>
+      <a class="page-switch" href="/guild-tax">Guild Tax</a>
+      <a class="page-switch" href="/market-preview">Market Preview</a>
+      <a class="page-switch" href="/combat-dashboard">Combat Dashboard</a>
+      <a class="page-switch" href="/settings">Settings</a>
+    </nav></header>
+
+<main class="chronicles"><a href="/chronicles">Azeroth Chronicles</a><h1>Manage achievements</h1>
+<p id="manage-status" role="status"></p>
+<form id="unlock" class="mailbox-tools" hidden><label>Guild Tax management key<input id="manage-key" type="password" autocomplete="off" required></label><button class="gold-button">Unlock</button></form>
+<div id="manage-content" hidden>
+<p>Catalogue changes take effect at the next worldserver startup. Retired achievements stay in history. Existing rules and points are preserved.</p>
+<form id="definition-form" class="mailbox-tools">
+<label>Action<select id="action"><option value="create">Create</option><option value="edit">Edit description</option><option value="retire">Retire</option><option value="restore">Restore</option></select></label>
+<label id="pick-label" hidden>Achievement<select id="definition"></select></label>
+<span id="display-fields" class="mailbox-tools">
+<label>Title<input id="title" maxlength="60"></label><label>Description<input id="objective" maxlength="220"></label>
+<label>Icon<input id="icon" value="INV_Misc_Book_09" maxlength="60"></label><label>Minutes<input id="minutes" type="number" min="0" max="1440" value="0"></label>
+</span>
+<span id="rule-fields" class="mailbox-tools">
+<label>Criterion<select id="kind"></select></label>
+<label id="target-label">Target<select id="target"></select></label>
+<label id="start-label" hidden>From<input id="start" type="time" value="05:00"></label>
+<label id="end-label" hidden>Until<input id="end" type="time" value="08:00"></label>
+<label>Goal<input id="goal" type="number" min="1" max="1000000" value="1"></label>
+<label>Points<input id="points" type="number" min="0" max="250" value="10"></label>
+</span>
+<button id="queue" class="gold-button" type="submit">Queue change</button>
+<button id="manage-refresh" class="gold-button" type="button">Refresh</button></form>
+<h2>Recent changes</h2><ol id="history"></ol></div></main></body></html>

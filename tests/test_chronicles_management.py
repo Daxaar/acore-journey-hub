@@ -1,0 +1,38 @@
+import unittest
+from unittest.mock import patch
+
+import chronicles
+import chronicles_management as management
+
+
+class ChronicleManagementTests(unittest.TestCase):
+    def test_supported_creation_and_read_only_edit(self):
+        draft = dict(action='create',title='An angler',objective='Catch ten fish',icon='INV_Misc_Fish_02',
+                     kind='fish_total',target=0,goal=10,points=5,minutes=0)
+        self.assertEqual(management.validated(draft)['kind'], 'fish_total')
+        for invalid in (dict(kind='fish_filtered'),dict(title='Unexpected|field'),dict(target=True),
+                        dict(kind='character_state',target=1,goal=100)):
+            with self.assertRaises(ValueError):
+                management.validated({**draft,**invalid})
+        edit = management.validated({**draft,'action':'edit','definition_id':3})
+        self.assertNotIn('goal',edit)
+        self.assertNotIn('points',edit)
+
+    @patch.dict('os.environ', {'CHRONICLES_REALM':'2'})
+    def test_comparison_uses_one_query_and_competition_rank(self):
+        def character(name, guid):
+            return dict(kind='character', name=name, guid=guid, realm=2, running=True)
+        award = dict(kind='card', id=1, title='Gone Fishing', type='fish', amount=1, goal=1,
+                     available=1, player='2026-12-14', assisted=None, credited=5)
+        def read(sql):
+            self.assertEqual(sql.count('START TRANSACTION'),1)
+            return [dict(kind='compare_name',name='Pin'),character('Pin',1),award.copy(),
+                    dict(kind='compare_name',name='Pal'),character('Pal',2),award.copy(),
+                    dict(kind='compare_name',name='Wix'),character('Wix',3),
+                    {**award,'amount':0,'player':None,'assisted':'2026-12-14','credited':0}]
+        result=chronicles.compare(['Pin','Pal','Wix'],read)
+        self.assertEqual([(p['name'],p['rank'],p['points']) for p in result['players']],
+                         [('Pal',1,5),('Pin',1,5),('Wix',3,0)])
+        self.assertTrue(result['players'][-1]['cards'][1]['assisted'])
+        with self.assertRaises(ValueError):
+            chronicles.compare(['Wix','wix'],read)

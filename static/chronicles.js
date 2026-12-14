@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const el=id=>document.getElementById(id);
-  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons'};
+  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',quest:'Progression',economy:'Commerce',professions:'Professions'};
   const expanded=new Set();
   let groups=[], fallback=[], selected='', category='', board=null;
   let rosterVersion=0,boardVersion=0,busy=0,signature='';
@@ -58,7 +58,8 @@
     if(a.minutes)tags.push('~'+a.minutes+' min');
     if(a.player)tags.push('Earned '+String(a.player).slice(0,10));
     if(a.assisted)tags.push('Assisted '+String(a.assisted).slice(0,10));
-    if(!a.available&&!a.player&&!a.assisted)tags.push('Unavailable');
+    if(a.retired)tags.push('Retired');
+    else if(!a.available&&!a.player&&!a.assisted)tags.push('Unavailable');
     node(name,'small',tags.join(' · '),'achievement-tags');
     const progress=node(main,'div',null,'achievement-progress');
     node(progress,'span',a.amount+' / '+a.goal);
@@ -132,6 +133,7 @@
     const url=new URL(location.href);
     if(name)url.searchParams.set('name',name);else url.searchParams.delete('name');
     history.replaceState(null,'',url);
+    el('compare-link').href='/chronicles/compare'+(name?'?name='+encodeURIComponent(name):'');
     load(name);
   }
   async function characters({requested='',auto=false,reload=false}={}){

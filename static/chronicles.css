@@ -49,3 +49,11 @@
  .chronicles .achievement-progress{grid-column:2;grid-row:2;text-align:left}.chronicles .achievement-points{grid-column:3;grid-row:1}
  .chronicles .achievement-criteria ul{grid-template-columns:1fr}
 }
+
+.chronicle-table-wrap{overflow-x:auto;border:1px solid var(--chron-line);border-radius:4px}
+.chronicle-table{width:100%;border-collapse:collapse;min-width:26rem}
+.chronicle-table :is(th,td){padding:.55rem .7rem;text-align:left;border-bottom:1px solid var(--chron-line);white-space:nowrap}
+.chronicle-table th{color:var(--chron-gold)}
+.chronicle-table tbody tr:nth-child(odd){background:#bd9e580b}
+.chronicles [hidden]{display:none!important}
+.chronicles #definition-form .mailbox-tools,.chronicles #compare-inputs{margin-bottom:0}

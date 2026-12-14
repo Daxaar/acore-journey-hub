@@ -1,0 +1,129 @@
+"""Validated Chronicle catalogue requests. Only worldserver startup publishes them."""
+import os
+from pathlib import Path
+import re
+import subprocess
+
+from armory import read_inventory_sql
+from chronicles import PREFIX, realm_id
+from deployment_config import container
+from mysql_access import DatabaseError
+
+TYPES = {
+    'fish': (0, 38),
+    'fish_total': (0,),
+    'fish_zones': (0,),
+    'fish_species': (0,),
+    'fish_window': None,
+    'fish_twilight': (0,),
+    'fish_junk': (0,),
+    'character_state': (1, 2, 3, 4, 5),
+}
+
+
+def bounded(payload, key, minimum, maximum):
+    value = payload.get(key)
+    if type(value) is not int or not minimum <= value <= maximum:
+        raise ValueError(f'{key} must be from {minimum} to {maximum}.')
+    return value
+
+
+def display_text(payload, key, limit):
+    value = payload.get(key)
+    if not isinstance(value, str):
+        raise ValueError(f'Enter {key}.')
+    value = value.strip()
+    if not value or len(value.encode('utf-8')) > limit or any(ch in value for ch in '|\r\n\t\0'):
+        raise ValueError(f'Enter {key} using up to {limit} bytes of plain text.')
+    return value
+
+
+def validated(payload):
+    action = payload.get('action')
+    if action not in ('create', 'edit', 'retire', 'restore'):
+        raise ValueError('Choose a catalogue action.')
+    item = {'action': action, 'definition_id': 0 if action == 'create' else bounded(payload, 'definition_id', 1, 65535)}
+    if action in ('create', 'edit'):
+        item.update(title=display_text(payload, 'title', 60), objective=display_text(payload, 'objective', 220),
+                    icon=display_text(payload, 'icon', 60), minutes=bounded(payload, 'minutes', 0, 1440))
+        if not re.fullmatch('[A-Za-z0-9_]+', item['icon']):
+            raise ValueError('Use an in-game icon texture name.')
+    if action == 'create':
+        kind = payload.get('kind')
+        if not isinstance(kind, str) or kind not in TYPES:
+            raise ValueError('Choose a supported criterion.')
+        target = bounded(payload, 'target', 0, 1440*1440-1)
+        goal = bounded(payload, 'goal', 1, 1_000_000)
+        if TYPES[kind] is not None and target not in TYPES[kind]:
+            raise ValueError('Unknown target for this criterion.')
+        if kind == 'fish_window' and target//1440 == target%1440:
+            raise ValueError('Choose different start and end times.')
+        caps = {'fish_zones': 200, 'fish_species': 200, 'fish': 65535, 'fish_window': 65535,
+                'fish_twilight': 65535, 'fish_junk': 65535}
+        cap = caps.get(kind, 1_000_000)
+        if kind == 'character_state':
+            cap = {1: 80, 5: 450}.get(target, cap)
+        if goal > cap:
+            raise ValueError(f'Goal must be at most {cap} for this criterion.')
+        item.update(kind=kind, target=target, goal=goal, points=bounded(payload, 'points', 0, 250))
+    return item
+
+
+def read_catalogue(reader=read_inventory_sql):
+    realm = realm_id()
+    if not realm:
+        raise DatabaseError('Chronicles is not configured for this realm.')
+    rows = reader(PREFIX + f"""
+SELECT JSON_OBJECT('row','realm','id',realm) FROM azeroth_chronicles.installation WHERE singleton=1 AND realm={realm};
+SELECT JSON_OBJECT('row','definition','id',d.id,'title',d.title,'objective',d.objective,'kind',d.kind,
+ 'target',d.target,'goal',d.goal,'points',d.points,'icon',d.icon,'minutes',d.minutes,'retired',r.definition_id IS NOT NULL)
+FROM azeroth_chronicles.definition d LEFT JOIN azeroth_chronicles.catalogue_retired r ON r.definition_id=d.id
+ORDER BY d.id LIMIT 64;
+SELECT JSON_OBJECT('row','request','id',id,'definition_id',definition_id,'action',action,
+ 'title',title,'status',status,'result',result,'when',submitted_utc)
+FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 32;
+COMMIT;""")
+    if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):
+        raise DatabaseError('Chronicles editor realm mismatch.')
+    return {'definitions': [r for r in rows if r.get('row') == 'definition'],
+            'requests': [r for r in rows if r.get('row') == 'request'],
+            'canPublish': bool(os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER'))}
+
+
+def sql_value(value):
+    return str(value) if type(value) is int else "CONVERT(0x"+value.encode().hex()+" USING utf8mb4)"
+
+
+def submit(payload, run=subprocess.run):
+    item = validated(payload)
+    realm = realm_id()
+    filename = os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER')
+    if not realm or not filename:
+        raise DatabaseError('The local Chronicles catalogue writer is unavailable.')
+    secret_file = Path(filename)
+    if (not secret_file.is_absolute() or secret_file.is_symlink() or not secret_file.is_file()
+            or secret_file.stat().st_uid != os.getuid() or secret_file.stat().st_mode & 0o077):
+        raise DatabaseError('The Chronicle catalogue writer file has unsafe permissions.')
+    secret = secret_file.read_text(encoding='ascii').strip()
+    target = container('db_container') or ''
+    if not re.fullmatch('[0-9a-f]{64}', secret) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', target):
+        raise DatabaseError('The Chronicle catalogue writer is misconfigured.')
+    # The separate SQL identity can queue requests and verify the realm. It cannot publish.
+    sql = ('INSERT INTO catalogue_request ('+','.join(item)+') SELECT '+','.join(map(sql_value,item.values()))+
+           f" WHERE EXISTS(SELECT 1 FROM installation WHERE singleton=1 AND realm={realm} AND version_no=1)"
+           " AND (SELECT COUNT(*) FROM catalogue_request WHERE status='pending')<32; SELECT ROW_COUNT();")
+    command = ['docker','exec','-i',target,'sh','-c',
+               'IFS= read -r MYSQL_PWD || exit 1; export MYSQL_PWD; '
+               'exec mysql --no-defaults --user=chronicles_catalogue --protocol=socket '
+               '--batch --skip-column-names --connect-timeout=2 azeroth_chronicles']
+    env = {'PATH':'/usr/bin:/bin','HOME':str(Path.home())}
+    for name in ('DOCKER_HOST','DOCKER_CONTEXT','DOCKER_CONFIG'):
+        if name in os.environ:
+            env[name] = os.environ[name]
+    try:
+        result = run(command, input=secret+'\n'+sql, capture_output=True, text=True, timeout=5, env=env)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DatabaseError('Chronicles catalogue request could not be confirmed.') from exc
+    if result.returncode or result.stdout.strip() != '1':
+        raise DatabaseError('Chronicles catalogue request could not be queued. Check the realm and pending list.')
+    return {'ok': True}
