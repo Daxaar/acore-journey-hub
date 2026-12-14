@@ -30,7 +30,7 @@ def snapshot_sql(name, realm):
     label = '[azeroth-2]' if realm == 2 else 'Azeroth-3'
     return PREFIX + f"""
 SELECT JSON_OBJECT('kind','character','guid',c.guid,'name',c.name,'realm',i.realm,
- 'zone',c.zone,'level',c.level,'pin',p.id,'rev',COALESCE(p.rev,0),
+ 'zone',c.zone,'level',c.level,'pin',p.id,'tracked',COALESCE(p.tracked,CONCAT(',',p.id,','),','),'rev',COALESCE(p.rev,0),
  'last',h.touched,'running',COALESCE(h.touched BETWEEN UTC_TIMESTAMP() - INTERVAL 75 SECOND AND UTC_TIMESTAMP(),0))
 FROM acore_characters.characters c
 JOIN azeroth_chronicles.installation i ON i.realm={realm} AND i.version_no=1
@@ -63,6 +63,11 @@ def board(name, reader=read_inventory_sql):
     actor = next((r for r in rows if r['kind']=='character'), None)
     if not actor or actor['realm'] != realm:
         raise LookupError('Character or matching realm installation not found.')
+    stored = actor.get('tracked')
+    if isinstance(stored, str):
+        actor['tracked'] = [int(item) for item in stored.split(',') if item.isdigit()]
+    elif stored is None:
+        actor['tracked'] = [actor['pin']] if actor.get('pin') else []
     cards, history = [], []
     for row in rows:
         if row['kind'] != 'card':
@@ -83,15 +88,20 @@ def board(name, reader=read_inventory_sql):
 
 
 def set_pin(payload, reader=read_inventory_sql, run=subprocess.run):
-    if set(payload) != {'name','id','rev'} or any(type(payload[k]) is not int for k in ('id','rev')):
-        raise ValueError('Invalid pin request.')
+    keys = set(payload)
+    legacy = keys == {'name','id','rev'}
+    if ((not legacy and keys != {'name','id','rev','track'})
+            or any(type(payload[k]) is not int for k in ('id','rev'))
+            or (not legacy and (type(payload['track']) is not bool or not 1 <= payload['id'] <= 65535))):
+        raise ValueError('Invalid tracking request.')
     data = board(payload['name'], reader)
     actor, item, rev = data['character'], payload['id'], payload['rev']
     if not actor['running'] or not data['canPin']:
-        raise ValueError('Pin changes are unavailable.')
+        raise ValueError('Tracking changes are unavailable.')
     if rev != actor['rev'] or rev < 0:
-        raise ValueError('Your pin changed. Refresh the board.')
-    if item and not any(c['id']==item and c['available'] for c in data['cards']):
+        raise ValueError('Your tracking list changed. Refresh the board.')
+    tracking = payload.get('track', bool(item))
+    if tracking and not any(c['id']==item and c['available'] for c in data['cards']):
         raise ValueError('That adventure is unavailable.')
     docker_secret = os.environ.get('JOURNEY_HUB_CHRONICLES_PIN_DOCKER')
     path = Path(docker_secret or os.environ['CHRONICLES_PIN_DEFAULTS'])
@@ -99,11 +109,20 @@ def set_pin(payload, reader=read_inventory_sql, run=subprocess.run):
             path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077):
         raise DatabaseError('Pin writer is not configured securely.')
     guid, realm = int(actor['guid']), int(actor['realm'])
-    value = item or 'NULL'
-    # Recheck the writer destination independently, inside the conditional write.
+    # Recheck the writer destination and apply the same revision guard as the game.
     guard = f"SELECT 1 FROM installation WHERE realm={realm} AND version_no=1"
-    sql = (f"UPDATE pin SET id={value},rev=rev+1 WHERE guid={guid} AND rev={rev} AND EXISTS({guard})"
-           if rev else f"INSERT INTO pin(guid,id) SELECT {guid},{value} WHERE EXISTS({guard})")
+    ids = actor['tracked']
+    if legacy:
+        ids = [item] if item else []
+    elif item not in ids and tracking:
+        ids = [*ids, item]
+    elif not tracking:
+        ids = [value for value in ids if value != item]
+    if len(ids) > 16 or any(type(value) is not int or not 1 <= value <= 65535 for value in ids):
+        raise ValueError('Too many tracked achievements.')
+    tracked = ',' + ''.join(f'{value},' for value in ids)
+    sql = (f"UPDATE pin SET tracked='{tracked}',rev=rev+1 WHERE guid={guid} AND rev={rev} AND EXISTS({guard})"
+           if rev else f"INSERT INTO pin(guid,tracked) SELECT {guid},'{tracked}' WHERE EXISTS({guard})")
     request = sql + '; SELECT ROW_COUNT();'
     environment = {'PATH':'/usr/bin:/bin','HOME':'/nonexistent'}
     if docker_secret:
@@ -131,7 +150,7 @@ def set_pin(payload, reader=read_inventory_sql, run=subprocess.run):
         result = run(command, input=request, capture_output=True, text=True, timeout=4,
                      env=environment)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise DatabaseError('Pin not confirmed. Refresh the board.') from exc
+        raise DatabaseError('Tracking change not confirmed. Refresh the board.') from exc
     if result.returncode or result.stdout.strip()!='1':
-        raise DatabaseError('Pin not confirmed. Refresh the board.')
+        raise DatabaseError('Tracking change not confirmed. Refresh the board.')
     return {'ok':True}

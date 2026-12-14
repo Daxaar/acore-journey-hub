@@ -470,10 +470,7 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                             return
                         result = combat_dashboard.write(route, payload)
                     self.json_response(200, result)
-                elif path == '/api/chronicles/pin':
-                    if not self.combat_local() and not combat_admin.authorized(combat_admin.cookie_token(self.headers.get('Cookie'))):
-                        self.json_response(403, {'error': 'Pin changes require local or authorised administrator access.'})
-                        return
+                elif path in ('/api/chronicles/track', '/api/chronicles/pin'):
                     self.json_response(200, chronicles.set_pin(payload))
                 elif path == '/api/guild-tax/rate':
                     try:

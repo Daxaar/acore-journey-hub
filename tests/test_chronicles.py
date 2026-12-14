@@ -44,6 +44,19 @@ class TestChronicles(unittest.TestCase):
             self.actor['running']=False
             with self.assertRaises(ValueError): ch.set_pin(request,self.reader,run)
 
+    def test_track_and_untrack_preserve_other_items(self):
+        results = []
+        def run(cmd, **kwargs):
+            results.append(kwargs['input'])
+            return SimpleNamespace(returncode=0, stdout='1')
+        with NamedTemporaryFile() as f, patch.dict('os.environ', {'CHRONICLES_PIN_DEFAULTS':f.name}):
+            self.actor['tracked'] = ',1,2,'
+            ch.set_pin(dict(name='Pin', id=4, rev=3, track=True), self.reader, run)
+            self.assertIn("tracked=',1,2,4,'", results[-1])
+            self.actor['tracked'] = ',1,2,4,'
+            ch.set_pin(dict(name='Pin', id=1, rev=3, track=False), self.reader, run)
+            self.assertIn("tracked=',2,4,'", results[-1])
+
     def test_docker_writer_uses_restricted_account(self):
         marker = 'a'*64
         def run(cmd, **kwargs):
