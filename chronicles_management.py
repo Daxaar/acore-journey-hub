@@ -87,7 +87,8 @@ COMMIT;""")
         raise DatabaseError('Chronicles editor realm mismatch.')
     return {'definitions': [r for r in rows if r.get('row') == 'definition'],
             'requests': [r for r in rows if r.get('row') == 'request'],
-            'canPublish': bool(os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER'))}
+            'canPublish': bool((os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER') or
+                                os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DEFAULTS')))}
 
 
 def sql_value(value):
@@ -97,31 +98,37 @@ def sql_value(value):
 def submit(payload, run=subprocess.run):
     item = validated(payload)
     realm = realm_id()
-    filename = os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER')
+    docker_file = os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER')
+    filename = docker_file or os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DEFAULTS')
     if not realm or not filename:
         raise DatabaseError('The local Chronicles catalogue writer is unavailable.')
     secret_file = Path(filename)
     if (not secret_file.is_absolute() or secret_file.is_symlink() or not secret_file.is_file()
             or secret_file.stat().st_uid != os.getuid() or secret_file.stat().st_mode & 0o077):
         raise DatabaseError('The Chronicle catalogue writer file has unsafe permissions.')
-    secret = secret_file.read_text(encoding='ascii').strip()
-    target = container('db_container') or ''
-    if not re.fullmatch('[0-9a-f]{64}', secret) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', target):
-        raise DatabaseError('The Chronicle catalogue writer is misconfigured.')
     # The separate SQL identity can queue requests and verify the realm. It cannot publish.
     sql = ('INSERT INTO catalogue_request ('+','.join(item)+') SELECT '+','.join(map(sql_value,item.values()))+
            f" WHERE EXISTS(SELECT 1 FROM installation WHERE singleton=1 AND realm={realm} AND version_no=1)"
            " AND (SELECT COUNT(*) FROM catalogue_request WHERE status='pending')<32; SELECT ROW_COUNT();")
-    command = ['docker','exec','-i',target,'sh','-c',
-               'IFS= read -r MYSQL_PWD || exit 1; export MYSQL_PWD; '
-               'exec mysql --no-defaults --user=chronicles_catalogue --protocol=socket '
-               '--batch --skip-column-names --connect-timeout=2 azeroth_chronicles']
     env = {'PATH':'/usr/bin:/bin','HOME':str(Path.home())}
-    for name in ('DOCKER_HOST','DOCKER_CONTEXT','DOCKER_CONFIG'):
-        if name in os.environ:
-            env[name] = os.environ[name]
+    if docker_file:
+        secret = secret_file.read_text(encoding='ascii').strip()
+        target = container('db_container') or ''
+        if not re.fullmatch('[0-9a-f]{64}', secret) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', target):
+            raise DatabaseError('The Chronicle catalogue writer is misconfigured.')
+        command = ['docker','exec','-i',target,'sh','-c',
+                   'IFS= read -r MYSQL_PWD || exit 1; export MYSQL_PWD; '
+                   'exec mysql --no-defaults --user=chronicles_catalogue --protocol=socket '
+                   '--batch --skip-column-names --connect-timeout=2 azeroth_chronicles']
+        sql = secret+'\n'+sql
+        for name in ('DOCKER_HOST','DOCKER_CONTEXT','DOCKER_CONFIG'):
+            if name in os.environ:
+                env[name] = os.environ[name]
+    else:
+        command = ['mysql',f'--defaults-file={secret_file}','--protocol=TCP','--batch',
+                   '--skip-column-names','--connect-timeout=2','azeroth_chronicles']
     try:
-        result = run(command, input=secret+'\n'+sql, capture_output=True, text=True, timeout=5, env=env)
+        result = run(command, input=sql, capture_output=True, text=True, timeout=5, env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise DatabaseError('Chronicles catalogue request could not be confirmed.') from exc
     if result.returncode or result.stdout.strip() != '1':
