@@ -11,7 +11,7 @@ START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;
 SELECT JSON_OBJECT('kind','meta','read_only',@@SESSION.transaction_read_only);
 """
 HEALTH = """h.touched BETWEEN UTC_TIMESTAMP() - INTERVAL 75 SECOND AND UTC_TIMESTAMP()
- AND CASE d.kind WHEN 'boss' THEN h.bosses WHEN 'fish' THEN h.fishing ELSE h.exploration END"""
+ AND CASE d.kind WHEN 'boss' THEN h.bosses WHEN 'fish' THEN h.fishing WHEN 'fish_total' THEN h.fishing WHEN 'fish_zones' THEN h.fishing WHEN 'fish_species' THEN h.fishing WHEN 'fish_window' THEN h.fishing ELSE h.exploration END"""
 
 
 def realm_id():
@@ -32,12 +32,16 @@ JOIN azeroth_chronicles.installation i ON i.realm={realm} AND i.version_no=1
 JOIN acore_auth.realmlist r ON r.id=1 AND r.name='{label}'
 LEFT JOIN azeroth_chronicles.health h ON h.singleton=1
 WHERE c.name='{name}' AND c.deleteDate IS NULL AND c.race IN(1,2,3,4,5,6,7,8,10,11) LIMIT 1;
-SELECT JSON_OBJECT('kind','card','id',d.id,'type',d.kind,'title',d.title,'text',d.objective,'icon',d.icon,
- 'goal',d.goal,'target',d.target,'minutes',d.minutes,'points',d.points,'amount',COALESCE(v.amount,0),
+SELECT JSON_OBJECT('kind','card','id',d.id,'type',IF(d.kind IN('fish_total','fish_zones','fish_species','fish_window'),'fish',d.kind),'title',d.title,'text',d.objective,'icon',d.icon,
+ 'goal',d.goal,'target',d.target,'minutes',d.minutes,'points',d.points,'amount',CASE WHEN d.kind='fish_total' THEN LEAST(d.goal,COALESCE(t.amount,0))
+  WHEN d.kind IN('fish_zones','fish_species') THEN LEAST(d.goal,(SELECT COUNT(*)
+   FROM azeroth_chronicles.fish_discovery f WHERE f.guid=c.guid AND f.dimension=IF(d.kind='fish_zones','zone','species')))
+  ELSE COALESCE(v.amount,0) END,
  'player',a.earned_utc,'assisted',b.earned_utc,'credited',COALESCE(a.points,0),
  'available',COALESCE(({HEALTH}),0))
 FROM acore_characters.characters c CROSS JOIN azeroth_chronicles.definition d
 LEFT JOIN azeroth_chronicles.health h ON h.singleton=1
+LEFT JOIN azeroth_chronicles.fish_total t ON t.guid=c.guid AND d.kind='fish_total'
 LEFT JOIN azeroth_chronicles.progress v ON v.guid=c.guid AND v.id=d.id AND v.tier='Player'
 LEFT JOIN azeroth_chronicles.award a ON a.guid=c.guid AND a.id=d.id AND a.tier='Player'
 LEFT JOIN azeroth_chronicles.award b ON b.guid=c.guid AND b.id=d.id AND b.tier='Assisted'
