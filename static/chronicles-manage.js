@@ -16,6 +16,7 @@
   const drafts=new Map();
   let pendingOrders=new Map();
   let submittingOrder=false;
+  let dragged=null;
   let token='', definitions=[], canPublish=false;
   const correctionTypes = new Set([...Object.keys(types),'fish_filtered']);
   function chosen(){return definitions.find(item=>String(item.id)===$('definition').value);}
@@ -185,8 +186,8 @@
     button.disabled=disabled;
     return button;
   }
-  function scrollToEdit(id){
-    $('action').value='edit';
+  function openEditor(id,action){
+    $('action').value=action;
     $('definition').value=String(id);
     fields();fill();
     $('title').focus();
@@ -195,12 +196,59 @@
     const order=[...(drafts.get(category)?.order||base)];
     const destination=index+offset;
     [order[index],order[destination]]=[order[destination],order[index]];
-    if(sameOrder(order,base))drafts.delete(category);
-    else drafts.set(category,{base,order});
-    renderCatalogue();
+    saveDraftOrder(category,base,order);
     const arrow=$('order-'+id+(offset<0?'-up':'-down'));
     const opposite=$('order-'+id+(offset<0?'-down':'-up'));
     (arrow.disabled?opposite:arrow).focus();
+  }
+  function saveDraftOrder(category,base,order){
+    if(sameOrder(order,base))drafts.delete(category);
+    else drafts.set(category,{base,order});
+    renderCatalogue();
+  }
+  function addDragHandle(actions,entry,category,id,title,rows,base){
+    const handle=addNode(actions,'span','↕','order-drag-handle');
+    handle.title='Drag '+title+' to reorder within '+categories[category];
+    handle.setAttribute('aria-hidden','true');
+    handle.draggable=true;
+    handle.ondragstart=event=>{
+      dragged={category,id};
+      event.dataTransfer.effectAllowed='move';
+      event.dataTransfer.setData('text/plain',String(id));
+      entry.classList.add('order-dragging');
+    };
+    handle.ondragend=()=>{
+      dragged=null;
+      document.querySelectorAll('.order-drop-before,.order-drop-after,.order-dragging')
+        .forEach(node=>node.classList.remove('order-drop-before','order-drop-after','order-dragging'));
+    };
+    function after(event){
+      const rect=entry.getBoundingClientRect();
+      return event.clientY>=rect.top+rect.height/2;
+    }
+    function canDrop(){
+      return dragged?.category===category&&dragged.id!==id;
+    }
+    entry.ondragover=event=>{
+      if(!canDrop())return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect='move';
+      entry.classList.toggle('order-drop-before',!after(event));
+      entry.classList.toggle('order-drop-after',after(event));
+    };
+    entry.ondragleave=event=>{
+      if(!entry.contains(event.relatedTarget))entry.classList.remove('order-drop-before','order-drop-after');
+    };
+    entry.ondrop=event=>{
+      if(!canDrop())return;
+      event.preventDefault();
+      const moved=dragged.id;
+      dragged=null;
+      const order=rows.filter(candidate=>candidate!==moved);
+      order.splice(order.indexOf(id)+(after(event)?1:0),0,moved);
+      saveDraftOrder(category,base,order);
+      $('order-'+moved+'-up')?.focus();
+    };
   }
   async function queueOrder(category,draft){
     submittingOrder=true;
@@ -259,15 +307,9 @@
         addNode(points,'strong',row.points);
         addNode(points,'span','points');
         const actions=addNode(main,'div',null,'order-actions');
-        actionButton(actions,'Edit','Edit '+row.title,()=>scrollToEdit(id));
-        if(row.kind==='fish_window'){
-          actionButton(actions,'Duplicate','Duplicate '+row.title,()=>{
-            $('action').value='duplicate';
-            $('definition').value=String(id);
-            fill();
-            $('title').focus();
-          });
-        }
+        actionButton(actions,'Edit','Edit '+row.title,()=>openEditor(id,'edit'));
+        actionButton(actions,'Duplicate','Duplicate '+row.title,()=>openEditor(id,'duplicate'));
+        if(reorderable&&rows.length>1)addDragHandle(actions,entry,category,id,row.title,rows,base);
         if(category!=='withheld'&&rows.length>1){
           actionButton(actions,'↑','Move '+row.title+' up',()=>move(category,base,id,index,-1),
             !reorderable||index===0).id='order-'+id+'-up';
@@ -293,10 +335,21 @@
       $('definition').replaceChildren(...definitions.map(d=>new Option(d.title+(d.archived?' (archived)':d.retired?' (withheld)':''),d.id)));
       if(definitions.some(d=>String(d.id)===selected))$('definition').value=selected;
       const list=$('history');list.replaceChildren();
+      const newest=data.requests.find(item=>item.status==='pending');
       for(const item of data.requests){
         const entry=document.createElement('li');
-        for(const [tag,value] of [['time',String(item.when).slice(0,19)+' UTC'],['strong',item.title||'Achievement '+item.definition_id],['span',(item.action==='retire'?'archive':item.action)+' · '+item.status],['span',item.result]]){
+        for(const [tag,value] of [['time',String(item.when).slice(0,19)+' UTC'],['strong',item.title||'Achievement '+item.definition_id],['span',(item.action==='retire'?'archive':item.action)+' · '+(item.result==='Cancelled in Journey Hub'?'cancelled':item.status)],['span',item.result]]){
           const cell=document.createElement(tag);cell.textContent=value;entry.append(cell);
+        }
+        if(data.canPublish&&item===newest){
+          const cancel=actionButton(entry,'Cancel pending change','Cancel most recent pending change',async()=>{
+            cancel.disabled=true;
+            try{
+              await request('/api/chronicles/manage',{action:'cancel',request_id:item.id});
+              await load();
+              report('Pending change cancelled.');
+            }catch(error){cancel.disabled=false;report(error.message);}
+          });
         }
         list.append(entry);
       }

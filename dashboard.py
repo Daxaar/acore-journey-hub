@@ -481,7 +481,8 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                     self.json_response(200, handler(payload))
                 elif path == '/api/chronicles/manage':
                     with chronicles_sync.LOCK:
-                        self.json_response(200, chronicles_management.submit(payload))
+                        writer = chronicles_management.cancel if payload.get('action') == 'cancel' else chronicles_management.submit
+                        self.json_response(200, writer(payload))
                 elif path == '/api/guild-tax/rate':
                     try:
                         count = save_rates(payload, current_guilds)

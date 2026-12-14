@@ -132,15 +132,8 @@ def submit(payload, run=subprocess.run):
     batch = isinstance(payload, list)
     items = [validated(item) for item in (payload if batch else [payload])]
     realm = realm_id()
-    docker_file = os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER')
-    filename = docker_file or os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DEFAULTS')
-    if not realm or not filename:
+    if not realm:
         raise DatabaseError('The local Chronicles catalogue writer is unavailable.')
-    secret_file = Path(filename)
-    if (not secret_file.is_absolute() or secret_file.is_symlink() or not secret_file.is_file()
-            or secret_file.stat().st_uid != os.getuid() or secret_file.stat().st_mode & 0o077):
-        raise DatabaseError('The Chronicle catalogue writer file has unsafe permissions.')
-    # The separate SQL identity can queue requests and verify the realm. It cannot publish.
     capacity = 0 if batch else 31
     statements = [
         "START TRANSACTION;",
@@ -153,6 +146,31 @@ def submit(payload, run=subprocess.run):
                           ','.join(map(sql_value,item.values()))+' WHERE @allowed;')
         statements.append("SET @queued = @queued + ROW_COUNT();")
     sql = '\n'.join(statements + ["COMMIT;", "SELECT @queued;"])
+    return write(sql, len(items), run)
+
+
+def cancel(payload, run=subprocess.run):
+    if set(payload) != {'action', 'request_id'}:
+        raise ValueError('Choose the latest pending change.')
+    request_id = bounded(payload, 'request_id', 1, 2**53-1)
+    realm = realm_id()
+    if not realm:
+        raise DatabaseError('The local Chronicles catalogue writer is unavailable.')
+    return write(f'CALL cancel_latest_catalogue_request({realm},{request_id});', 1, run,
+                 'Only the most recent pending change can be cancelled. Refresh the catalogue.')
+
+
+def write(sql, expected_count, run, error=None):
+    realm = realm_id()
+    docker_file = os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER')
+    filename = docker_file or os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DEFAULTS')
+    if not realm or not filename:
+        raise DatabaseError('The local Chronicles catalogue writer is unavailable.')
+    secret_file = Path(filename)
+    if (not secret_file.is_absolute() or secret_file.is_symlink() or not secret_file.is_file()
+            or secret_file.stat().st_uid != os.getuid() or secret_file.stat().st_mode & 0o077):
+        raise DatabaseError('The Chronicle catalogue writer file has unsafe permissions.')
+    # The separate SQL identity can queue requests and verify the realm. It cannot publish.
     env = {'PATH':'/usr/bin:/bin','HOME':str(Path.home())}
     if docker_file:
         secret = secret_file.read_text(encoding='ascii').strip()
@@ -174,6 +192,6 @@ def submit(payload, run=subprocess.run):
         result = run(command, input=sql, capture_output=True, text=True, timeout=5, env=env)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise DatabaseError('Chronicles catalogue request could not be confirmed.') from exc
-    if result.returncode or result.stdout.strip() != str(len(items)):
-        raise DatabaseError('Chronicles catalogue request could not be queued. Check the realm and pending list.')
+    if result.returncode or result.stdout.strip() != str(expected_count):
+        raise DatabaseError(error or 'Chronicles catalogue request could not be queued. Check the realm and pending list.')
     return {'ok': True}
