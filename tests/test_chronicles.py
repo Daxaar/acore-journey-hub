@@ -1,7 +1,5 @@
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
-from tempfile import NamedTemporaryFile
 
 import chronicles as ch
 
@@ -35,45 +33,6 @@ class TestChronicles(unittest.TestCase):
         self.actor['realm']=3
         with self.assertRaises(LookupError): ch.board('Pin',self.reader)
 
-    def test_pin(self):
-        def run(cmd,**kwargs):
-            self.assertIn('guid=2 AND rev=3',kwargs['input'])
-            self.assertIn('realm=2',kwargs['input'])
-            self.assertNotIn('acore_',kwargs['input'])
-            return SimpleNamespace(returncode=0,stdout='1')
-        with NamedTemporaryFile() as f, patch.dict('os.environ',{'CHRONICLES_PIN_DEFAULTS':f.name}):
-            request=dict(name='Pin',id=4,rev=3)
-            self.assertTrue(ch.set_pin(request,self.reader,run)['ok'])
-            for invalid in (dict(id=9),dict(rev=2),dict(id=True),dict(guid=1)):
-                with self.assertRaises(ValueError): ch.set_pin({**request,**invalid},self.reader,run)
-            self.actor['running']=False
-            with self.assertRaises(ValueError): ch.set_pin(request,self.reader,run)
-
-    def test_track_and_untrack_preserve_other_items(self):
-        results = []
-        def run(cmd, **kwargs):
-            results.append(kwargs['input'])
-            return SimpleNamespace(returncode=0, stdout='1')
-        with NamedTemporaryFile() as f, patch.dict('os.environ', {'CHRONICLES_PIN_DEFAULTS':f.name}):
-            self.actor['tracked'] = ',1,2,'
-            ch.set_pin(dict(name='Pin', id=4, rev=3, track=True), self.reader, run)
-            self.assertIn("tracked=',1,2,4,'", results[-1])
-            self.actor['tracked'] = ',1,2,4,'
-            ch.set_pin(dict(name='Pin', id=1, rev=3, track=False), self.reader, run)
-            self.assertIn("tracked=',2,4,'", results[-1])
-
-    def test_docker_writer_uses_restricted_account(self):
-        marker = 'a'*64
-        def run(cmd, **kwargs):
-            self.assertEqual(cmd[:4], ['docker','exec','-i','chron-test-db'])
-            self.assertNotIn(marker, ' '.join(cmd))
-            self.assertNotIn('root', cmd[-1])
-            self.assertIn('--user=chronicles_pins', cmd[-1])
-            self.assertTrue(kwargs['input'].startswith(marker+'\nUPDATE pin'))
-            return SimpleNamespace(returncode=0, stdout='1')
-        with NamedTemporaryFile() as f, patch.dict('os.environ',{
-                'JOURNEY_HUB_CHRONICLES_REALM':'2','JOURNEY_HUB_DB_CONTAINER':'chron-test-db',
-                'JOURNEY_HUB_CHRONICLES_PIN_DOCKER':f.name}):
-            f.write(marker.encode())
-            f.flush()
-            self.assertTrue(ch.set_pin(dict(name='Pin',id=4,rev=3),self.reader,run)['ok'])
+    def test_board_snapshot_needs_no_tracking_table_or_writer(self):
+        self.assertNotIn('azeroth_chronicles.pin', ch.snapshot_sql('Pin', 2))
+        self.assertNotIn('canPin', ch.board('Pin', self.reader))

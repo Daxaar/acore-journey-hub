@@ -470,8 +470,6 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                             return
                         result = combat_dashboard.write(route, payload)
                     self.json_response(200, result)
-                elif path in ('/api/chronicles/track', '/api/chronicles/pin'):
-                    self.json_response(200, chronicles.set_pin(payload))
                 elif path == '/api/guild-tax/rate':
                     try:
                         count = save_rates(payload, current_guilds)

@@ -14,29 +14,13 @@
     if (!response.ok) throw Error(body.error || 'Board unavailable.');
     return body;
   }
-  let generation=0, version=0, busy=0;
+  let generation=0, busy=0;
   let selected='', signature='';
   function boardSignature(data){
-    return JSON.stringify([data.character.name,data.character.running,data.character.rev,
-      data.character.tracked,data.canPin,data.cards]);
-  }
-  async function track(character,id,tracking,button,token){
-    button.disabled=true;
-    busy++; version++;
-    try{
-      const session=await api('/api/session');
-      if(token!==generation)return;
-      await api('/api/chronicles/track',{method:'POST',headers:{'Content-Type':'application/json',
-        'X-Dashboard-Token':session.token},body:JSON.stringify({name:character.name,id,track:tracking,rev:character.rev})});
-      if(token===generation)await load(character.name,false);
-    }catch(error){
-      if(token===generation)el('notice').textContent=error.message;
-      button.disabled=false;
-    }finally{busy--;}
+    return JSON.stringify([data.character.name,data.character.running,data.cards]);
   }
   async function load(name,background=false){
     const token=background?generation:++generation;
-    const readVersion=version;
     if(!background){
       selected=name;
       signature='';
@@ -46,7 +30,7 @@
     busy++;
     try{
       const data=await api('/api/chronicles?name='+encodeURIComponent(name));
-      if(token!==generation || readVersion!==version)return;
+      if(token!==generation)return;
       const c=data.character;
       const nextSignature=boardSignature(data);
       el('notice').textContent=c.running?'Last server check-in '+String(c.last).slice(0,19)+' UTC. Achievements earn progress automatically.':
@@ -63,12 +47,10 @@
       el('summary').textContent=[c.name+' · Level '+c.level,'Azeroth-'+c.realm,
         data.points+' Player points',data.completed+' / '+data.cards.length+' Player awards'].join('     •     ');
       el('cards').replaceChildren();el('history').replaceChildren();
-      const tracked=new Set(c.tracked || []);
-      const priority=a=>tracked.has(a.id)?0:!a.available?4:a.player?3:a.amount?1:2;
+      const priority=a=>!a.available?4:a.player?3:a.amount?1:2;
       data.cards.sort((a,b)=>priority(a)-priority(b));
       for(const a of data.cards){
-        const chosen=tracked.has(a.id);
-        const card=node(el('cards'),'article',null,tracked.has(a.id)?'pinned':'');
+        const card=node(el('cards'),'article');
         const tag={fish:'Fishing',visit:'Exploration',boss:'The Deadmines'}[a.type];
         node(card,'small',tag+'   ·   ~'+a.minutes+' min   ·   '+a.points+' pts');
         node(card,'h3',a.title);
@@ -87,12 +69,7 @@
         progress.setAttribute('aria-label',a.title+' Player progress');
         const foot=node(card,'footer');
         node(foot,'strong',a.amount+' / '+a.goal);
-        if(!c.running)node(foot,'span',chosen?'Tracked':'');
-        else if(!a.available&&!chosen)node(foot,'span','Tracking unavailable');
-        else if(data.canPin){
-          const button=node(foot,'button',chosen?'Stop Tracking':'Track');
-          button.onclick=()=>track(c,a.id,!chosen,button,token);
-        }else node(foot,'code',chosen?'/chron untrack '+a.id:'/chron track '+a.id);
+
       }
       if(!data.history.length)node(el('history'),'li','Your first adventure awaits.');
       for(const h of data.history){
