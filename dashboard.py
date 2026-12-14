@@ -476,9 +476,6 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                         result = combat_dashboard.write(route, payload)
                     self.json_response(200, result)
                 elif path == '/api/chronicles/manage':
-                    if not self.chronicles_admin():
-                        self.json_response(403, {'error': 'Unlock LAN administration with the Guild Tax management key.'})
-                        return
                     self.json_response(200, chronicles_management.submit(payload))
                 elif path == '/api/guild-tax/rate':
                     try:
@@ -585,9 +582,6 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
         def combat_local(self):
             return (self.client_address[0] in ('127.0.0.1', '::1')
                     and self.headers.get('Host') in (f'localhost:{port}', f'127.0.0.1:{port}'))
-
-        def chronicles_admin(self):
-            return (self.combat_local() or combat_admin.authorized(combat_admin.cookie_token(self.headers.get('Cookie'))))
 
         def do_GET(self):
             if not self.allowed():
@@ -833,9 +827,6 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 except (DatabaseError, OSError):
                     self.json_response(503, {'error': 'Chronicles comparison is unavailable on this realm.'})
             elif path == '/api/chronicles/manage':
-                if not self.chronicles_admin():
-                    self.json_response(403, {'error': 'Unlock LAN administration with the Guild Tax management key.'})
-                    return
                 try:
                     self.json_response(200, chronicles_management.read_catalogue())
                 except (DatabaseError, OSError):

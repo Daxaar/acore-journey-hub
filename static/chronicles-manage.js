@@ -17,7 +17,7 @@
     const options=body?{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Token':token},body:JSON.stringify(body)}:{cache:'no-store'};
     const response=await fetch(path,options);
     const data=await response.json();
-    if(!response.ok){const error=Error(data.error||'Chronicles management unavailable.');error.status=response.status;throw error;}
+    if(!response.ok)throw Error(data.error||'Chronicles management unavailable.');
     return data;
   }
   function fields(){
@@ -55,12 +55,11 @@
         list.append(entry);
       }
       if(!data.requests.length){const entry=document.createElement('li');entry.textContent='No catalogue changes recorded.';list.append(entry);}
-      $('unlock').hidden=true;$('manage-content').hidden=false;$('queue').disabled=!data.canPublish;
+      $('manage-content').hidden=false;$('queue').disabled=!data.canPublish;
       report(data.canPublish?'':'The catalogue writer is unavailable on this Hub.');
       fill();
     }catch(error){
       $('manage-content').hidden=true;
-      $('unlock').hidden=error.status!==403;
       report(error.message);
     }
   }
@@ -69,11 +68,6 @@
     const [hours,min]=value.split(':').map(Number);
     return hours*60+min;
   }
-  $('unlock').onsubmit=async event=>{
-    event.preventDefault();
-    try{await request('/api/combat-dashboard/unlock',{key:$('manage-key').value});$('manage-key').value='';await load();}
-    catch(error){report(error.message);}
-  };
   $('definition-form').onsubmit=async event=>{
     event.preventDefault();
     const button=$('queue');
