@@ -51,6 +51,13 @@
       const nextSignature=boardSignature(data);
       el('notice').textContent=c.running?'Last server check-in '+String(c.last).slice(0,19)+' UTC. Achievements earn progress automatically.':
         'Tracking unconfirmed. Showing saved records only.';
+      const gap=data.coverage?.[0];
+      if(gap){
+        const first=String(gap.first).slice(0,19);
+        const last=String(gap.last).slice(0,19);
+        const period=first===last?first:first+' to '+last;
+        el('notice').textContent+=' Latest realm coverage gap: '+period+' UTC ('+gap.dropped+' events missed).';
+      }
       if(background && signature===nextSignature)return;
       signature=nextSignature;
       el('summary').textContent=[c.name+' · Level '+c.level,'Azeroth-'+c.realm,

@@ -52,6 +52,8 @@ SELECT JSON_OBJECT('kind','location','id',l.definition_id,'label',l.label,'visit
 FROM acore_characters.characters c CROSS JOIN azeroth_chronicles.location l
 LEFT JOIN azeroth_chronicles.visit v ON v.guid=c.guid AND v.id=l.definition_id AND v.zone=l.zone
 WHERE c.name='{name}' AND c.deleteDate IS NULL ORDER BY l.definition_id,l.zone LIMIT 16;
+SELECT JSON_OBJECT('kind','coverage','first',first_utc,'last',last_utc,'dropped',dropped)
+FROM azeroth_chronicles.coverage_gap ORDER BY boot DESC,seq DESC LIMIT 10;
 COMMIT;"""
 
 
@@ -80,7 +82,8 @@ def board(name, reader=read_inventory_sql):
                 history.append(dict(title=row['title'], tier=tier.title(), when=row[tier],
                                     points=row['credited'] if tier=='player' else 0))
         cards.append(row)
-    return dict(character=actor, cards=cards, points=sum(c['credited'] for c in cards),
+    coverage = [row for row in rows if row['kind']=='coverage']
+    return dict(coverage=coverage,character=actor, cards=cards, points=sum(c['credited'] for c in cards),
                 completed=sum(bool(c['player']) for c in cards),
                 history=sorted(history, key=lambda h:h['when'], reverse=True),
                 canPin=bool(os.environ.get('CHRONICLES_PIN_DEFAULTS') or

@@ -25,6 +25,11 @@ class TestChronicles(unittest.TestCase):
         self.assertEqual((b['points'],b['completed']),(10,1))
         self.assertEqual([x['tier'] for x in b['history']],['Player','Assisted'])
 
+    def test_coverage_gaps_are_realm_status(self):
+        gap = dict(kind='coverage', first='2026-12-14 02:51:25', last='2026-12-14 02:51:28', dropped=3)
+        self.assertEqual(ch.board('Pin', lambda sql: [*self.reader(sql), gap])['coverage'], [gap])
+        self.assertIn('FROM azeroth_chronicles.coverage_gap', ch.snapshot_sql('Pin', 2))
+
     def test_invalid(self):
         with self.assertRaises(ValueError): ch.board("Pin' OR 1",self.reader)
         self.actor['realm']=3
