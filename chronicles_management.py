@@ -70,13 +70,16 @@ def event_selector(payload, kind, goal):
     filters, separator, levels = selector.partition(';')
     if not re.fullmatch(r'[0-9]{1,10}(?:,[0-9]{1,10}){3,67}', filters):
         raise ValueError('Choose valid zone, creature or fish filters.')
-    minimum = maximum = above = 0
+    level_filters = []
     if separator:
-        if kind == 'fish_filtered' or not re.fullmatch(r'[0-9]{1,3},[0-9]{1,3},[0-9]{1,3}', levels):
-            raise ValueError('Enter valid creature level filters.')
-        minimum, maximum, above = map(int, levels.split(','))
-        if max(minimum, maximum, above) > 255 or maximum and minimum > maximum:
-            raise ValueError('Enter creature levels from 1 to 255 and a valid range.')
+        if kind == 'fish_filtered' or not re.fullmatch(r'[0-9]{1,3}(?:,[0-9]{1,3}){2,3}', levels):
+            raise ValueError('Enter valid hunting level filters.')
+        level_filters = list(map(int, levels.split(',')))
+        minimum, maximum = level_filters[:2]
+        if max(level_filters) > 255 or maximum and minimum > maximum:
+            raise ValueError('Enter levels from 1 to 255 and a valid creature level range.')
+        if len(level_filters) == 4 and not level_filters[-1]:
+            level_filters.pop()
     zone, creature_type, rare, item, *entries = map(int, filters.split(','))
     if any(value > 4_294_967_295 for value in (zone, item, *entries)):
         raise ValueError('Zone, item or creature ID is out of range.')
@@ -88,7 +91,7 @@ def event_selector(payload, kind, goal):
     elif kind == 'hunt_distinct' and entries and goal > len(entries):
         raise ValueError('The goal exceeds the number of named creatures.')
     encoded = ','.join(map(str, (zone, creature_type, rare, item, *sorted(entries))))
-    return encoded + (f';{minimum},{maximum},{above}' if any((minimum, maximum, above)) else '')
+    return encoded + (';' + ','.join(map(str, level_filters)) if any(level_filters) else '')
 
 
 def validated(payload):

@@ -34,10 +34,11 @@
   function fillFilter(encoded){
     const [filters,levels='']=(encoded||'').split(';');
     const [zone=0,type=0,rare=0,item=0,...entries]=filters.split(',').filter(Boolean).map(Number);
-    const [minimum=0,maximum=0,above=0]=levels.split(',').map(Number);
+    const [minimum=0,maximum=0,above=0,playerMaximum=0]=levels.split(',').map(Number);
     $('creature-min-level').value=minimum||'';
     $('creature-max-level').value=maximum||'';
     $('creature-levels-above').value=above||'';
+    $('player-max-level').value=playerMaximum||'';
     const picker=$('event-zone');
     picker.value=[...picker.options].some(option=>Number(option.value)===zone)?String(zone):'custom';
     $('custom-zone').value=zone||'';
@@ -55,6 +56,8 @@
     const filters=[zone,Number($('creature-type').value),Number($('rare-creatures').checked),0,
       ...(entries?entries.split(',').map(Number).sort((a,b)=>a-b):[])].join(',');
     const levels=['creature-min-level','creature-max-level','creature-levels-above'].map(id=>Number($(id).value));
+    const playerMaximum=Number($('player-max-level').value);
+    if(playerMaximum)levels.push(playerMaximum);
     return filters+(levels.some(Boolean)?';'+levels.join(','):'');
   }
   $('event-zone').onchange=()=>fields();

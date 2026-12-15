@@ -40,6 +40,18 @@ class ChronicleManagementTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             management.validated({**fish, 'event_filter': '38,0,0,6291;10,20,0'})
 
+    def test_optional_maximum_player_level_keeps_existing_selectors(self):
+        for kind in ('hunt_count', 'hunt_distinct'):
+            for entered, stored in (('0,0,0,0,448', '0,0,0,0,448'),
+                                    ('0,0,0,0,448;0,0,0,11', '0,0,0,0,448;0,0,0,11'),
+                                    ('0,0,0,0,448;1,20,2,0', '0,0,0,0,448;1,20,2')):
+                with self.subTest(kind=kind, entered=entered):
+                    self.assertEqual(management.event_selector({'event_filter': entered}, kind, 1), stored)
+        for kind, levels in (('hunt_count', '0,0,0,256'), ('hunt_count', '0,0,0,-1'),
+                             ('hunt_count', '0,0,0,11,12'), ('fish_filtered', '0,0,0,11')):
+            with self.subTest(kind=kind, levels=levels), self.assertRaises(ValueError):
+                management.event_selector({'event_filter': f'12,0,0,0;{levels}'}, kind, 1)
+
     def test_threshold_correction_is_revision_guarded(self):
         draft = dict(action='requirement',definition_id=26,expected_revision=1,
                      goal=60,objective='Reach level 60')
