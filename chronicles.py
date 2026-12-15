@@ -1,4 +1,6 @@
 """Chronicles catalogue, authoritative progress, and history for Journey Hub."""
+from threading import Lock
+from time import monotonic_ns
 import os
 import re
 
@@ -12,6 +14,38 @@ SELECT JSON_OBJECT('kind','meta','read_only',@@SESSION.transaction_read_only);
 """
 HEALTH = """h.touched BETWEEN UTC_TIMESTAMP() - INTERVAL 75 SECOND AND UTC_TIMESTAMP()
  AND CASE d.kind WHEN 'boss' THEN h.bosses WHEN 'hunt_count' THEN h.hunting WHEN 'hunt_distinct' THEN h.hunting WHEN 'fish' THEN h.fishing WHEN 'fish_total' THEN h.fishing WHEN 'fish_zones' THEN h.fishing WHEN 'fish_species' THEN h.fishing WHEN 'fish_window' THEN h.fishing WHEN 'fish_twilight' THEN h.fishing WHEN 'fish_filtered' THEN h.fishing WHEN 'fish_junk' THEN h.fishing WHEN 'character_state' THEN h.player_facts ELSE h.exploration END"""
+
+
+class ReadTelemetry:
+    """Bounded aggregates for Chronicle GETs. Emit on traffic, with no background timer."""
+    endpoints = {
+        '/api/chronicles': 'board', '/api/chronicles/compare': 'compare',
+        '/api/chronicles/manage': 'manage',
+    }
+
+    def __init__(self, realm):
+        self.realm = realm
+        self.lock = Lock()
+        self.windows = {}
+
+    def record(self, endpoint, status, response_bytes, started):
+        now = monotonic_ns()
+        elapsed_us = (now - started) // 1000
+        with self.lock:
+            # The caller passes an allowlisted label and never passes the URL or query.
+            count, errors, total_bytes, total_us, max_us, next_emit = self.windows.get(endpoint, (0, 0, 0, 0, 0, 0))
+            count += 1
+            errors += status >= 400
+            total_bytes += response_bytes
+            total_us += elapsed_us
+            max_us = max(max_us, elapsed_us)
+            if now < next_emit:
+                self.windows[endpoint] = (count, errors, total_bytes, total_us, max_us, next_emit)
+                return
+            self.windows[endpoint] = (0, 0, 0, 0, 0, now + 60_000_000_000)
+        print(f'Chronicles Hub perf v=1 realm={self.realm} endpoint={endpoint} requests={count} '
+              f'errors={errors} response_bytes={total_bytes} elapsed_us_sum={total_us} '
+              f'elapsed_us_max={max_us}', flush=True)
 
 
 def realm_id():

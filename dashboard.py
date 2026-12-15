@@ -382,6 +382,10 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
     combat_admin = CombatAdminSessions(ROOT / 'combat-admin-sessions.sqlite3', port)
     identity = ServerIdentity()
     token = secrets.token_urlsafe(32)
+    chronicle_realm = chronicles.realm_id()
+    chronicle_reads = (chronicles.ReadTelemetry(chronicle_realm)
+                       if chronicle_realm in (2, 3) and os.environ.get('JOURNEY_HUB_CHRONICLES_TELEMETRY', '1') != '0'
+                       else None)
     class Handler(BaseHTTPRequestHandler):
         server_version = 'JourneyHub'
 
@@ -428,7 +432,13 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
             return True
 
         def json_response(self, status, payload, cookie=None):
-            self.send(status, 'application/json; charset=utf-8', json.dumps(payload).encode('utf-8'), cookie=cookie)
+            body = json.dumps(payload).encode('utf-8')
+            self.send(status, 'application/json; charset=utf-8', body, cookie=cookie)
+            metric = getattr(self, 'chronicle_read', None)
+            if metric:
+                endpoint, started = metric
+                self.chronicle_read = None
+                chronicle_reads.record(endpoint, status, len(body), started)
 
         def do_POST(self):
             if not self.allowed():
@@ -593,6 +603,10 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
             if not self.allowed():
                 return
             path = urlsplit(self.path).path
+            if chronicle_reads:
+                endpoint = chronicle_reads.endpoints.get(path)
+                if endpoint:
+                    self.chronicle_read = (endpoint, time.monotonic_ns())
             if path == '/api/capabilities':
                 self.json_response(200,capabilities.get())
             elif path.startswith('/api/combat-dashboard/'):

@@ -36,3 +36,17 @@ class TestChronicles(unittest.TestCase):
     def test_board_snapshot_needs_no_tracking_table_or_writer(self):
         self.assertNotIn('azeroth_chronicles.pin', ch.snapshot_sql('Pin', 2))
         self.assertNotIn('canPin', ch.board('Pin', self.reader))
+
+
+class ChronicleReadTelemetryTests(unittest.TestCase):
+    def test_bounded_aggregates_and_payload_bytes(self):
+        from unittest.mock import patch
+        from chronicles import ReadTelemetry
+        telemetry = ReadTelemetry(3)
+        with patch('chronicles.monotonic_ns', side_effect=[10_000, 20_000, 60_000_020_000]), patch('builtins.print') as emit:
+            telemetry.record('board', 200, 100, 0)
+            telemetry.record('board', 503, 20, 10_000)
+            telemetry.record('board', 200, 150, 60_000_000_000)
+        self.assertEqual(emit.call_count, 2)
+        self.assertIn('realm=3 endpoint=board requests=2 errors=1 response_bytes=170', emit.call_args.args[0])
+        self.assertIn('elapsed_us_sum=30 elapsed_us_max=20', emit.call_args.args[0])
