@@ -15,7 +15,6 @@ TYPES = {
     'fish_zones': (0,),
     'fish_species': (0,),
     'fish_window': None,
-    'fish_twilight': (0,),
     'fish_junk': (0,),
     'fish_filtered': (0,),
     'hunt_count': (0,),
@@ -128,7 +127,7 @@ def validated(payload):
         if kind == 'fish_window' and target//1440 == target%1440:
             raise ValueError('Choose different start and end times.')
         caps = {'fish_zones': 200, 'fish_species': 200, 'fish': 65535, 'fish_window': 65535,
-                'fish_twilight': 65535, 'fish_junk': 65535, 'fish_filtered': 65535, 'hunt_distinct': 500}
+                'fish_junk': 65535, 'fish_filtered': 65535, 'hunt_distinct': 500}
         cap = caps.get(kind, 1_000_000)
         if kind == 'character_state':
             cap = {1: 80, 5: 450}.get(target, cap)

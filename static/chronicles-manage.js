@@ -7,7 +7,6 @@
     fish_zones:['Different fishing zones',[[0,'Anywhere']]],
     fish_species:['Different fish items',[[0,'Anywhere']]],
     fish_window:['Fish caught in a time window',[]],
-    fish_twilight:['Fish caught at twilight',[[0,'05:00–06:00 or 18:00–19:00']]],
     fish_junk:['Fishing junk',[[0,'Anywhere']]],
     fish_filtered:['Fish caught with zone or item filters',[]],
     hunt_count:['Defeat outdoor creatures',[]],
