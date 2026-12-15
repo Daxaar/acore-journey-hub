@@ -26,6 +26,20 @@ class ChronicleManagementTests(unittest.TestCase):
                 management.validated({**edit_payload, 'display_order': order})
 
 
+    def test_reusable_hunt_and_fish_filters(self):
+        draft = dict(action='create', title='A hunt', objective='Defeat two distinct targets',
+                     icon='INV_Misc_Bone_01', kind='hunt_distinct', target=0, goal=2, points=10, minutes=0)
+        self.assertEqual(management.validated({**draft, 'event_filter': '12,7,1,0,448,330;10,20,4'})
+                         ['event_filter'], '12,7,1,0,330,448;10,20,4')
+        for invalid in ('12,7,1,0,330', '12,7,1,0,448,448', '12,7,1,0;20,10,0',
+                        '12,7,1,0;1,256,4', '12,7,1,0;1,10', '12,7,2,0'):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                management.validated({**draft, 'event_filter': invalid})
+        fish = {**draft, 'kind': 'fish_filtered', 'event_filter': '38,0,0,6291'}
+        self.assertEqual(management.validated(fish)['event_filter'], '38,0,0,6291')
+        with self.assertRaises(ValueError):
+            management.validated({**fish, 'event_filter': '38,0,0,6291;10,20,0'})
+
     def test_threshold_correction_is_revision_guarded(self):
         draft = dict(action='requirement',definition_id=26,expected_revision=1,
                      goal=60,objective='Reach level 60')

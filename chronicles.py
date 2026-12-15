@@ -11,7 +11,7 @@ START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;
 SELECT JSON_OBJECT('kind','meta','read_only',@@SESSION.transaction_read_only);
 """
 HEALTH = """h.touched BETWEEN UTC_TIMESTAMP() - INTERVAL 75 SECOND AND UTC_TIMESTAMP()
- AND CASE d.kind WHEN 'boss' THEN h.bosses WHEN 'fish' THEN h.fishing WHEN 'fish_total' THEN h.fishing WHEN 'fish_zones' THEN h.fishing WHEN 'fish_species' THEN h.fishing WHEN 'fish_window' THEN h.fishing WHEN 'fish_twilight' THEN h.fishing WHEN 'fish_filtered' THEN h.fishing WHEN 'fish_junk' THEN h.fishing WHEN 'character_state' THEN h.player_facts ELSE h.exploration END"""
+ AND CASE d.kind WHEN 'boss' THEN h.bosses WHEN 'hunt_count' THEN h.hunting WHEN 'hunt_distinct' THEN h.hunting WHEN 'fish' THEN h.fishing WHEN 'fish_total' THEN h.fishing WHEN 'fish_zones' THEN h.fishing WHEN 'fish_species' THEN h.fishing WHEN 'fish_window' THEN h.fishing WHEN 'fish_twilight' THEN h.fishing WHEN 'fish_filtered' THEN h.fishing WHEN 'fish_junk' THEN h.fishing WHEN 'character_state' THEN h.player_facts ELSE h.exploration END"""
 
 
 def realm_id():
@@ -32,7 +32,7 @@ JOIN azeroth_chronicles.installation i ON i.realm={realm} AND i.version_no=1
 JOIN acore_auth.realmlist r ON r.id=1 AND r.name='{label}'
 LEFT JOIN azeroth_chronicles.health h ON h.singleton=1
 WHERE c.name='{name}' AND c.deleteDate IS NULL AND c.race IN(1,2,3,4,5,6,7,8,10,11) LIMIT 1;
-SELECT JSON_OBJECT('kind','card','id',d.id,'type',CASE WHEN d.kind='character_state' THEN CASE d.target WHEN 2 THEN 'economy' WHEN 5 THEN 'professions' ELSE 'quest' END WHEN d.kind IN('visit','boss') THEN d.kind ELSE 'fish' END,'title',d.title,'text',d.objective,'icon',d.icon,
+SELECT JSON_OBJECT('kind','card','id',d.id,'type',CASE WHEN d.kind='character_state' THEN CASE d.target WHEN 2 THEN 'economy' WHEN 5 THEN 'professions' ELSE 'quest' END WHEN d.kind IN('hunt_count','hunt_distinct') THEN 'hunt' WHEN d.kind IN('visit','boss') THEN d.kind ELSE 'fish' END,'title',d.title,'text',d.objective,'icon',d.icon,
  'goal',d.goal,'target',d.target,'minutes',d.minutes,'points',d.points,'amount',CASE WHEN d.kind='fish_total' THEN LEAST(d.goal,COALESCE(t.amount,0))
   WHEN d.kind IN('fish_zones','fish_species') THEN LEAST(d.goal,(SELECT COUNT(*)
    FROM azeroth_chronicles.fish_discovery f WHERE f.guid=c.guid AND f.dimension=IF(d.kind='fish_zones','zone','species')))
@@ -46,7 +46,7 @@ LEFT JOIN azeroth_chronicles.fish_total t ON t.guid=c.guid AND d.kind='fish_tota
 LEFT JOIN azeroth_chronicles.progress v ON v.guid=c.guid AND v.id=d.id AND v.tier='Player'
 LEFT JOIN azeroth_chronicles.award a ON a.guid=c.guid AND a.id=d.id AND a.tier='Player'
 LEFT JOIN azeroth_chronicles.award b ON b.guid=c.guid AND b.id=d.id AND b.tier='Assisted'
-WHERE c.name='{name}' AND c.deleteDate IS NULL AND (retired.definition_id IS NULL OR a.guid IS NOT NULL OR b.guid IS NOT NULL) ORDER BY d.id LIMIT 64;
+WHERE c.name='{name}' AND c.deleteDate IS NULL AND (retired.definition_id IS NULL OR a.guid IS NOT NULL OR b.guid IS NOT NULL) ORDER BY d.id LIMIT 96;
 SELECT JSON_OBJECT('kind','location','id',l.definition_id,'label',l.label,'visited',v.guid IS NOT NULL)
 FROM acore_characters.characters c CROSS JOIN azeroth_chronicles.location l
 LEFT JOIN azeroth_chronicles.visit v ON v.guid=c.guid AND v.id=l.definition_id AND v.zone=l.zone

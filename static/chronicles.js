@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const el=id=>document.getElementById(id);
-  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',quest:'Progression',economy:'Commerce',professions:'Professions'};
+  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',hunt:'Combat & Hunting',quest:'Progression',economy:'Commerce',professions:'Professions'};
   const expanded=new Set();
   let groups=[], fallback=[], selected='', category='', board=null;
   let rosterVersion=0,boardVersion=0,busy=0,signature='';

@@ -17,12 +17,15 @@ TYPES = {
     'fish_window': None,
     'fish_twilight': (0,),
     'fish_junk': (0,),
+    'fish_filtered': (0,),
+    'hunt_count': (0,),
+    'hunt_distinct': (0,),
     'character_state': (1, 2, 3, 4, 5),
 }
 
 
 CATEGORY_NAMES = {'fish': 'Fishing', 'visit': 'Exploration', 'boss': 'Dungeons', 'quest': 'Progression',
-                  'economy': 'Commerce', 'professions': 'Professions', 'archived': 'Archived'}
+                  'hunt': 'Combat & Hunting', 'economy': 'Commerce', 'professions': 'Professions', 'archived': 'Archived'}
 
 
 def reorder_request(payload):
@@ -30,7 +33,7 @@ def reorder_request(payload):
     if not isinstance(category, str) or category not in CATEGORY_NAMES:
         raise ValueError('Choose an achievement category.')
     for ids in (before, after):
-        if (not isinstance(ids, list) or not 2 <= len(ids) <= 64
+        if (not isinstance(ids, list) or not 2 <= len(ids) <= 96
                 or any(type(id_) is not int or not 1 <= id_ <= 65535 for id_ in ids)
                 or len(set(ids)) != len(ids)):
             raise ValueError('Choose a valid category order.')
@@ -55,6 +58,37 @@ def display_text(payload, key, limit):
     if not value or len(value.encode('utf-8')) > limit or any(ch in value for ch in '|\r\n\t\0'):
         raise ValueError(f'Enter {key} using up to {limit} bytes of plain text.')
     return value
+
+
+FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct'}
+
+
+def event_selector(payload, kind, goal):
+    selector = payload.get('event_filter')
+    if not isinstance(selector, str) or len(selector) > 768:
+        raise ValueError('Choose valid zone, creature or fish filters.')
+    filters, separator, levels = selector.partition(';')
+    if not re.fullmatch(r'[0-9]{1,10}(?:,[0-9]{1,10}){3,67}', filters):
+        raise ValueError('Choose valid zone, creature or fish filters.')
+    minimum = maximum = above = 0
+    if separator:
+        if kind == 'fish_filtered' or not re.fullmatch(r'[0-9]{1,3},[0-9]{1,3},[0-9]{1,3}', levels):
+            raise ValueError('Enter valid creature level filters.')
+        minimum, maximum, above = map(int, levels.split(','))
+        if max(minimum, maximum, above) > 255 or maximum and minimum > maximum:
+            raise ValueError('Enter creature levels from 1 to 255 and a valid range.')
+    zone, creature_type, rare, item, *entries = map(int, filters.split(','))
+    if any(value > 4_294_967_295 for value in (zone, item, *entries)):
+        raise ValueError('Zone, item or creature ID is out of range.')
+    if kind == 'fish_filtered':
+        if creature_type or rare or entries or not (zone or item):
+            raise ValueError('Choose a zone, a fish item, or both.')
+    elif creature_type > 15 or rare > 1 or item or 0 in entries or len(entries) != len(set(entries)):
+        raise ValueError('Choose valid creature filters and enter each creature ID once.')
+    elif kind == 'hunt_distinct' and entries and goal > len(entries):
+        raise ValueError('The goal exceeds the number of named creatures.')
+    encoded = ','.join(map(str, (zone, creature_type, rare, item, *sorted(entries))))
+    return encoded + (f';{minimum},{maximum},{above}' if any((minimum, maximum, above)) else '')
 
 
 def validated(payload):
@@ -91,13 +125,15 @@ def validated(payload):
         if kind == 'fish_window' and target//1440 == target%1440:
             raise ValueError('Choose different start and end times.')
         caps = {'fish_zones': 200, 'fish_species': 200, 'fish': 65535, 'fish_window': 65535,
-                'fish_twilight': 65535, 'fish_junk': 65535}
+                'fish_twilight': 65535, 'fish_junk': 65535, 'fish_filtered': 65535, 'hunt_distinct': 500}
         cap = caps.get(kind, 1_000_000)
         if kind == 'character_state':
             cap = {1: 80, 5: 450}.get(target, cap)
         if goal > cap:
             raise ValueError(f'Goal must be at most {cap} for this criterion.')
         item.update(kind=kind, target=target, goal=goal, points=bounded(payload, 'points', 0, 250))
+        if kind in FILTERED_EVENTS:
+            item['event_filter'] = event_selector(payload, kind, goal)
     return item
 
 
@@ -109,9 +145,10 @@ def read_catalogue(reader=read_inventory_sql):
 SELECT JSON_OBJECT('row','realm','id',realm) FROM azeroth_chronicles.installation WHERE singleton=1 AND realm={realm};
 SELECT JSON_OBJECT('row','definition','id',d.id,'revision',d.revision,'title',d.title,'objective',d.objective,'kind',d.kind,
  'target',d.target,'goal',d.goal,'points',d.points,'icon',d.icon,'minutes',d.minutes,
- 'display_order',d.display_order,'retired',r.definition_id IS NOT NULL,'archived',COALESCE(r.show_archive,0))
-FROM azeroth_chronicles.definition d LEFT JOIN azeroth_chronicles.catalogue_retired r ON r.definition_id=d.id
-ORDER BY d.id LIMIT 64;
+ 'display_order',d.display_order,'event_filter',COALESCE(f.selector,''),'retired',r.definition_id IS NOT NULL,'archived',COALESCE(r.show_archive,0))
+FROM azeroth_chronicles.definition d LEFT JOIN azeroth_chronicles.event_filter f ON f.definition_id=d.id
+LEFT JOIN azeroth_chronicles.catalogue_retired r ON r.definition_id=d.id
+ORDER BY d.id LIMIT 96;
 SELECT JSON_OBJECT('row','request','id',id,'definition_id',definition_id,'action',action,
  'title',title,'category',IF(action='reorder',kind,''),'ordering',IF(action='reorder',IF(status='pending',ordering,''),''),'status',status,'result',result,'previous_goal',previous_goal,'goal',goal,'when',submitted_utc)
 FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 32;

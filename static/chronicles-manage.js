@@ -9,9 +9,12 @@
     fish_window:['Fish caught in a time window',[]],
     fish_twilight:['Fish caught at twilight',[[0,'05:00–06:00 or 18:00–19:00']]],
     fish_junk:['Fishing junk',[[0,'Anywhere']]],
+    fish_filtered:['Fish caught with zone or item filters',[]],
+    hunt_count:['Defeat outdoor creatures',[]],
+    hunt_distinct:['Defeat different outdoor creatures',[]],
     character_state:['Saved character progress',[[1,'Level'],[2,'Gold held'],[3,'Played days'],[4,'Distinct quests'],[5,'Lowest base Fishing, Cooking and First Aid skill']]]
   };
-  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',quest:'Progression',
+  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',hunt:'Combat & Hunting',quest:'Progression',
     economy:'Commerce',professions:'Professions',archived:'Archived',withheld:'Withheld'};
   const drafts=new Map();
   let pendingOrders=new Map();
@@ -19,6 +22,42 @@
   let dragged=null;
   let token='', definitions=[], canPublish=false;
   const correctionTypes = new Set([...Object.keys(types),'fish_filtered']);
+  const filteredEvents=new Set(['fish_filtered','hunt_count','hunt_distinct']);
+  function filterFields(kind){
+    $('event-filters').hidden=!filteredEvents.has(kind);
+    $('event-filters').disabled=$('event-filters').hidden;
+    $('hunt-filters').hidden=kind==='fish_filtered';
+    $('fish-item-label').hidden=kind!=='fish_filtered';
+    $('custom-zone-label').hidden=$('event-zone').value!=='custom';
+    $('custom-zone').disabled=$('custom-zone-label').hidden;
+  }
+  function fillFilter(encoded){
+    const [filters,levels='']=(encoded||'').split(';');
+    const [zone=0,type=0,rare=0,item=0,...entries]=filters.split(',').filter(Boolean).map(Number);
+    const [minimum=0,maximum=0,above=0]=levels.split(',').map(Number);
+    $('creature-min-level').value=minimum||'';
+    $('creature-max-level').value=maximum||'';
+    $('creature-levels-above').value=above||'';
+    const picker=$('event-zone');
+    picker.value=[...picker.options].some(option=>Number(option.value)===zone)?String(zone):'custom';
+    $('custom-zone').value=zone||'';
+    $('creature-type').value=String(type);
+    $('rare-creatures').checked=!!rare;
+    $('fish-item').value=item||'';
+    $('creature-entries').value=entries.join(',');
+  }
+  function selector(kind){
+    const zone=Number($('event-zone').value==='custom'?$('custom-zone').value:$('event-zone').value);
+    if($('event-zone').value==='custom'&&!zone)throw Error('Enter a zone ID.');
+    if(kind==='fish_filtered')return [zone,0,0,Number($('fish-item').value)].join(',');
+    const entries=$('creature-entries').value.trim();
+    if(entries&&!/^\d+(?:\s*,\s*\d+)*$/.test(entries))throw Error('Enter comma-separated creature IDs.');
+    const filters=[zone,Number($('creature-type').value),Number($('rare-creatures').checked),0,
+      ...(entries?entries.split(',').map(Number).sort((a,b)=>a-b):[])].join(',');
+    const levels=['creature-min-level','creature-max-level','creature-levels-above'].map(id=>Number($(id).value));
+    return filters+(levels.some(Boolean)?';'+levels.join(','):'');
+  }
+  $('event-zone').onchange=()=>fields();
   function chosen(){return definitions.find(item=>String(item.id)===$('definition').value);}
   function correction(){
     const row=chosen(),action=$('action').value, changing=action==='requirement', copying=action==='duplicate';
@@ -36,6 +75,7 @@
     if(copying)$('correction-note').textContent=row?
       'Unsaved copy of '+row.title+'. '+(row.kind==='fish_window'?
         'You can set a different daily window. Update the description to match.':
+        row.event_filter?'Changing filters creates a fresh achievement. Update its description to match.':
         'The new achievement uses the same criterion'+(supported?'.':' and fixed steps.'))+
       ' Existing awards are never copied.':'Choose an achievement to copy.';
   }
@@ -117,7 +157,9 @@
     $('rule-fields').hidden=action!=='create';
     const createWindow=action==='create'&&$('kind').value==='fish_window';
     const copyWindow=action==='duplicate'&&chosen()?.kind==='fish_window';
-    $('target-label').hidden=createWindow;
+    const filterKind=action==='create'?$('kind').value:action==='duplicate'&&chosen()?.event_filter?chosen().kind:'';
+    $('target-label').hidden=createWindow||filteredEvents.has(filterKind);
+    filterFields(filterKind);
     $('time-window').hidden=!(createWindow||copyWindow);
   }
   function options(){
@@ -139,6 +181,7 @@
         $('title').value=row.title.length<=53?row.title+' (copy)':row.title;
         $('points').value=row.points;
         $('correction-goal').value=row.goal;
+        if(row.event_filter)fillFilter(row.event_filter);
         if(row.kind==='fish_window'){
           $('start').value=clockTime(Math.floor(row.target/1440));
           $('end').value=clockTime(row.target%1440);
@@ -154,6 +197,7 @@
   }
   function categoryOf(achievement){
     if(achievement.retired)return achievement.archived?'archived':'withheld';
+    if(achievement.kind.startsWith('hunt_'))return 'hunt';
     if(achievement.kind==='visit'||achievement.kind==='boss')return achievement.kind;
     if(achievement.kind==='character_state'){
       if(achievement.target===2)return 'economy';
@@ -403,6 +447,14 @@
         payload.goal=Number($('correction-goal').value);
         payload.points=Number($('points').value);
         payload.expected_revision=row.revision;
+        if(row.event_filter){
+          const eventFilter=selector(row.kind);
+          if(eventFilter!==row.event_filter){
+            Object.assign(payload,{action:'create',kind:row.kind,target:0,event_filter:eventFilter});
+            delete payload.definition_id;
+            delete payload.expected_revision;
+          }
+        }
         if(row.kind==='fish_window'){
           const target=windowTarget();
           if(target!==row.target){
@@ -420,6 +472,7 @@
         payload.goal=Number($('goal').value);
         payload.points=Number($('points').value);
         payload.target=payload.kind==='fish_window'?windowTarget():Number($('target').value);
+        if(filteredEvents.has(payload.kind))payload.event_filter=selector(payload.kind);
       }
       await request('/api/chronicles/manage',payload);
       await load();

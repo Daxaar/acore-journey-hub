@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage achievements · Azeroth Chronicles</title><link rel="icon" href="/emblem.svg">
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=3">
-<script src="/appearance.js"></script><script src="/chronicles-manage.js?v=3" defer></script></head>
+<script src="/appearance.js"></script><script src="/chronicles-manage.js?v=5" defer></script></head>
 <body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
 <div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
 <nav class="page-nav" aria-label="Pages">
@@ -57,6 +57,30 @@
 <label id="target-label">Target<select id="target"></select></label>
 <label>Goal<input id="goal" type="number" min="1" max="1000000" value="1"></label>
 </span>
+<fieldset id="event-filters" hidden>
+<legend>Event filters</legend>
+<label>Zone <select id="event-zone"><option value="0">Anywhere</option>
+<option value="12">Elwynn Forest</option><option value="1">Dun Morogh</option>
+<option value="38">Loch Modan</option><option value="40">Westfall</option>
+<option value="44">Redridge Mountains</option><option value="10">Duskwood</option>
+<option value="14">Durotar</option><option value="85">Tirisfal Glades</option>
+<option value="215">Mulgore</option><option value="17">The Barrens</option>
+<option value="148">Darkshore</option><option value="33">Stranglethorn Vale</option>
+<option value="custom">Other zone ID</option></select></label>
+<label id="custom-zone-label" hidden>Zone ID <input id="custom-zone" type="number" min="1" max="4294967295"></label>
+<span id="hunt-filters">
+<label>Creature type <select id="creature-type"><option value="0">Any type</option>
+<option value="1">Beast</option><option value="2">Dragonkin</option><option value="3">Demon</option>
+<option value="4">Elemental</option><option value="5">Giant</option><option value="6">Undead</option>
+<option value="7">Humanoid</option><option value="8">Critter</option><option value="9">Mechanical</option></select></label>
+<label><input id="rare-creatures" type="checkbox"> Rare and rare elite only</label>
+<label>Minimum creature level <input id="creature-min-level" type="number" min="1" max="255" placeholder="Any"></label>
+<label>Maximum creature level <input id="creature-max-level" type="number" min="1" max="255" placeholder="Any"></label>
+<label>Levels above character <input id="creature-levels-above" type="number" min="1" max="255" placeholder="Any"></label>
+<label>Creature IDs <input id="creature-entries" inputmode="text" maxlength="703" placeholder="Optional, comma-separated"></label>
+</span>
+<label id="fish-item-label">Fish item ID <input id="fish-item" type="number" min="1" max="4294967295" placeholder="Any fish"></label>
+</fieldset>
 <fieldset id="time-window" hidden>
 <legend>Daily window (server time)</legend>
 <label>Start time<input id="start" type="time" value="05:00"></label>

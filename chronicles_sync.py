@@ -79,15 +79,19 @@ def plan(source, target):
             details.append('New achievement')
             copied = copies.get(id_, '').removeprefix('Copied criterion from achievement ')
             origin = current.get(int(copied)) if copied.isdecimal() else None
-            if origin and (origin['kind'], origin['target']) == (row['kind'], row['target']):
+            if (origin and (origin['kind'], origin['target']) == (row['kind'], row['target'])
+                    and origin.get('event_filter', '') == row.get('event_filter', '')):
                 actions.append(dict(action='duplicate', definition_id=origin['id'],
                                     expected_revision=origin['revision'], goal=row['goal'],
                                     points=row['points'], **display))
             else:
                 actions.append(dict(action='create', goal=row['goal'], **display,
                                     **{key: row[key] for key in RULE}))
+                if row.get('event_filter'):
+                    actions[-1]['event_filter'] = row['event_filter']
         else:
-            if any(row[key] != previous[key] for key in RULE):
+            if (any(row[key] != previous[key] for key in RULE)
+                    or row.get('event_filter', '') != previous.get('event_filter', '')):
                 error = 'A3 has a different criterion or point value for this ID.'
             if previous['goal'] != row['goal']:
                 details.append(f"Requirement: {previous['goal']} → {row['goal']}")
