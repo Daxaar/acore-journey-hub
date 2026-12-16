@@ -97,3 +97,86 @@ class ChronicleManagementTests(unittest.TestCase):
         self.assertTrue(result['players'][-1]['cards'][1]['assisted'])
         with self.assertRaises(ValueError):
             chronicles.compare(['Wix','wix'],read)
+
+    def test_reusable_pvp_criteria_and_sync_to_a3(self):
+        import chronicles_sync
+        base = dict(action='create', title='Test PvP', objective='Win in PvP.', icon='Achievement_PVP_A_01',
+                    minutes=15, target=0, points=25)
+        cases = [
+            dict(kind='character_state', target=6, goal=500),
+            dict(kind='pvp_kill', goal=50, event_filter='0,33,0,0,0,0,0,0'),
+            dict(kind='pvp_kill', goal=15, event_filter='0,0,1,1,0,0,0,0'),
+            dict(kind='pvp_kill', goal=2, event_filter='6,0,0,10,0,15,0,0'),
+            dict(kind='pvp_duel', goal=9, event_filter='99,0,0,0'),
+            dict(kind='pvp_duel', goal=10, event_filter='0,18,0,10'),
+            dict(kind='pvp_match', goal=25, event_filter='10,2,1,0,0,1'),
+            dict(kind='pvp_match', goal=1, event_filter='3,0,64,50,2,0'),
+            dict(kind='pvp_milestone', goal=51, event_filter='10000,50,63,0'),
+            dict(kind='pvp_milestone', goal=151, event_filter='5000,25,63,1'),
+            dict(kind='pvp_objective', goal=1, event_filter='1,33,18706,179697,0'),
+            dict(kind='pvp_objective', goal=1, event_filter='2,0,0,0,1;29611,1748'),
+            dict(kind='pvp_objective', goal=20, event_filter='3,1377,29519,0,1'),
+        ]
+        for case in cases:
+            item = management.validated({**base, **case})
+            self.assertEqual(item['kind'], case['kind'])
+        # Reject invalid PvP selectors (e.g. >9 classic classes, wrong milestone goal, missing window)
+        for bad in (
+            dict(kind='pvp_duel', goal=10, event_filter='99,0,0,0'),
+            dict(kind='pvp_milestone', goal=50, event_filter='10000,50,63,0'),
+            dict(kind='pvp_kill', goal=1, event_filter='5,0,0,0,0,0,0,0'),
+            dict(kind='pvp_match', goal=1, event_filter='1,2,1,0,0,0'),
+        ):
+            with self.assertRaises(ValueError):
+                management.validated({**base, **bad})
+        # Verify A2 -> A3 sync plans valid create actions for newly authored PvP achievements (and allows >96 IDs)
+        source_defs = [
+            dict(id=1, revision=1, title='Gone Fishing', objective='Catch a fish.', kind='fish', target=0,
+                 goal=1, points=5, icon='INV_Misc_Fish_02', minutes=5, display_order=0, event_filter='', retired=False),
+            dict(id=2, revision=1, title='Stranglethorn Survivor', objective='Earn 50 HKs in STV.', kind='pvp_kill',
+                 target=0, goal=50, points=25, icon='Achievement_Zone_Stranglethorn_01', minutes=30, display_order=0,
+                 event_filter='0,33,0,0,0,0,0,0', retired=False),
+            dict(id=3, revision=1, title='First Blood', objective='First HK.', kind='character_state', target=6,
+                 goal=1, points=5, icon='Achievement_PVP_A_01', minutes=0, display_order=0, event_filter='', retired=False),
+        ]
+        target_defs = [source_defs[0]]
+        changes = chronicles_sync.plan({'definitions': source_defs, 'requests': []}, {'definitions': target_defs})
+        self.assertEqual([c['id'] for c in changes], [2, 3])
+        self.assertTrue(all(not c['error'] for c in changes))
+        self.assertEqual(changes[0]['actions'][0]['event_filter'], '0,33,0,0,0,0,0,0')
+        self.assertEqual(changes[1]['actions'][0]['target'], 6)
+        # PvP kill class bitmask: single class, multi-class (cloth wearers), DK included, canonicalization, distinct checklist
+        war_ow = management.validated({**base, 'kind': 'pvp_kill', 'goal': 100, 'event_filter': '0,0,0,2,0,0,0,0,1'})
+        self.assertEqual(war_ow['event_filter'], '0,0,0,2,0,0,0,0,1')
+        cloth_any = management.validated({**base, 'kind': 'pvp_kill', 'goal': 50, 'event_filter': '0,0,0,2,0,0,0,0,400'})
+        self.assertEqual(cloth_any['event_filter'], '0,0,0,2,0,0,0,0,400')
+        all10_distinct = management.validated({**base, 'kind': 'pvp_kill', 'goal': 10, 'event_filter': '0,331,0,66,0,0,0,0,1535'})
+        self.assertEqual(all10_distinct['event_filter'], '0,331,0,66,0,0,0,0,1535')
+        canon_any = management.validated({**base, 'kind': 'pvp_kill', 'goal': 10, 'event_filter': '0,331,0,0,0,0,0,0,0'})
+        self.assertEqual(canon_any['event_filter'], '0,331,0,0,0,0,0,0')
+        for bad_cls in (
+            dict(kind='pvp_kill', goal=10, event_filter='0,0,0,0,0,0,0,0,512'),     # unused class 10 bit
+            dict(kind='pvp_kill', goal=10, event_filter='0,0,0,0,0,0,0,0,2048'),    # out of range bit
+            dict(kind='pvp_kill', goal=3, event_filter='11,0,0,0,0,0,0,0,1'),       # siege + class mask
+            dict(kind='pvp_kill', goal=3, event_filter='0,0,0,64,0,0,0,0,0'),       # distinct without classes
+            dict(kind='pvp_kill', goal=4, event_filter='0,0,0,64,0,0,0,0,400'),     # goal 4 > 3 cloth classes
+            dict(kind='pvp_kill', goal=2, event_filter='2,0,0,64,0,0,0,0,400'),     # distinct on streak mode
+        ):
+            with self.assertRaises(ValueError):
+                management.validated({**base, **bad_cls})
+        # Sync round-trip preserves 9-field class bitmask
+        cls_src = [
+            source_defs[0],
+            dict(id=2, revision=1, title='Ashenvale Warriors', objective='Kill 10 Warriors in Ashenvale.',
+                 kind='pvp_kill', target=0, goal=10, points=15, icon='Achievement_Zone_Ashenvale_01', minutes=15,
+                 display_order=0, event_filter='0,331,0,2,0,0,0,0,1', retired=False),
+        ]
+        cls_changes = chronicles_sync.plan({'definitions': cls_src, 'requests': []}, {'definitions': target_defs})
+        self.assertEqual(len(cls_changes), 1)
+        self.assertFalse(cls_changes[0]['error'])
+        self.assertEqual(cls_changes[0]['actions'][0]['event_filter'], '0,331,0,2,0,0,0,0,1')
+        # Reordering >96 items in a category is allowed (no arbitrary 96 cap)
+        big = list(range(1, 121))
+        big_reorder = management.validated(dict(action='reorder', category='pvp', before=big, after=list(reversed(big))))
+        self.assertEqual(big_reorder['kind'], 'pvp')
+

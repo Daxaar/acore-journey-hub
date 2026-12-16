@@ -13,7 +13,7 @@ START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;
 SELECT JSON_OBJECT('kind','meta','read_only',@@SESSION.transaction_read_only);
 """
 HEALTH = """h.touched BETWEEN UTC_TIMESTAMP() - INTERVAL 75 SECOND AND UTC_TIMESTAMP()
- AND CASE d.kind WHEN 'boss' THEN h.bosses WHEN 'hunt_count' THEN h.hunting WHEN 'hunt_distinct' THEN h.hunting WHEN 'fish' THEN h.fishing WHEN 'fish_total' THEN h.fishing WHEN 'fish_zones' THEN h.fishing WHEN 'fish_species' THEN h.fishing WHEN 'fish_window' THEN h.fishing WHEN 'fish_filtered' THEN h.fishing WHEN 'fish_junk' THEN h.fishing WHEN 'character_state' THEN h.player_facts ELSE h.exploration END"""
+ AND CASE d.kind WHEN 'boss' THEN h.bosses WHEN 'hunt_count' THEN h.hunting WHEN 'hunt_distinct' THEN h.hunting WHEN 'pvp_kill' THEN h.pvp WHEN 'pvp_duel' THEN h.pvp WHEN 'pvp_match' THEN h.pvp WHEN 'pvp_milestone' THEN h.pvp WHEN 'pvp_objective' THEN h.pvp WHEN 'fish' THEN h.fishing WHEN 'fish_total' THEN h.fishing WHEN 'fish_zones' THEN h.fishing WHEN 'fish_species' THEN h.fishing WHEN 'fish_window' THEN h.fishing WHEN 'fish_filtered' THEN h.fishing WHEN 'fish_junk' THEN h.fishing WHEN 'character_state' THEN IF(d.target=6,(h.player_facts OR h.pvp),h.player_facts) ELSE h.exploration END"""
 
 
 class ReadTelemetry:
@@ -59,14 +59,14 @@ def snapshot_sql(name, realm):
     label = '[azeroth-2]' if realm == 2 else 'Azeroth-3'
     return PREFIX + f"""
 SELECT JSON_OBJECT('kind','character','guid',c.guid,'name',c.name,'realm',i.realm,
- 'zone',c.zone,'level',c.level,
+ 'zone',c.zone,'level',c.level,'totalKills',c.totalKills,
  'last',h.touched,'running',COALESCE(h.touched BETWEEN UTC_TIMESTAMP() - INTERVAL 75 SECOND AND UTC_TIMESTAMP(),0))
 FROM acore_characters.characters c
 JOIN azeroth_chronicles.installation i ON i.realm={realm} AND i.version_no=1
 JOIN acore_auth.realmlist r ON r.id=1 AND r.name='{label}'
 LEFT JOIN azeroth_chronicles.health h ON h.singleton=1
 WHERE c.name='{name}' AND c.deleteDate IS NULL AND c.race IN(1,2,3,4,5,6,7,8,10,11) LIMIT 1;
-SELECT JSON_OBJECT('kind','card','id',d.id,'type',CASE WHEN d.kind='character_state' THEN CASE d.target WHEN 2 THEN 'economy' WHEN 5 THEN 'professions' ELSE 'quest' END WHEN d.kind IN('hunt_count','hunt_distinct') THEN 'hunt' WHEN d.kind IN('visit','boss') THEN d.kind ELSE 'fish' END,'title',d.title,'text',d.objective,'icon',d.icon,
+SELECT JSON_OBJECT('kind','card','id',d.id,'rule_kind',d.kind,'event_filter',COALESCE(ef.selector,''),'type',CASE WHEN d.kind='character_state' THEN CASE d.target WHEN 2 THEN 'economy' WHEN 5 THEN 'professions' WHEN 6 THEN 'pvp' ELSE 'quest' END WHEN d.kind IN('hunt_count','hunt_distinct') THEN 'hunt' WHEN d.kind IN('pvp_kill','pvp_duel','pvp_match','pvp_milestone','pvp_objective') THEN 'pvp' WHEN d.kind IN('visit','boss') THEN d.kind ELSE 'fish' END,'title',d.title,'text',d.objective,'icon',d.icon,
  'goal',d.goal,'target',d.target,'minutes',d.minutes,'points',d.points,'amount',CASE WHEN d.kind='fish_total' THEN LEAST(d.goal,COALESCE(t.amount,0))
   WHEN d.kind IN('fish_zones','fish_species') THEN LEAST(d.goal,(SELECT COUNT(*)
    FROM azeroth_chronicles.fish_discovery f WHERE f.guid=c.guid AND f.dimension=IF(d.kind='fish_zones','zone','species')))
@@ -75,16 +75,30 @@ SELECT JSON_OBJECT('kind','card','id',d.id,'type',CASE WHEN d.kind='character_st
  'available',COALESCE(({HEALTH}) AND retired.definition_id IS NULL,0),'retired',retired.definition_id IS NOT NULL)
 FROM acore_characters.characters c CROSS JOIN azeroth_chronicles.definition d
 LEFT JOIN azeroth_chronicles.health h ON h.singleton=1
+LEFT JOIN azeroth_chronicles.event_filter ef ON ef.definition_id=d.id
 LEFT JOIN azeroth_chronicles.catalogue_retired retired ON retired.definition_id=d.id
 LEFT JOIN azeroth_chronicles.fish_total t ON t.guid=c.guid AND d.kind='fish_total'
 LEFT JOIN azeroth_chronicles.progress v ON v.guid=c.guid AND v.id=d.id AND v.tier='Player'
 LEFT JOIN azeroth_chronicles.award a ON a.guid=c.guid AND a.id=d.id AND a.tier='Player'
 LEFT JOIN azeroth_chronicles.award b ON b.guid=c.guid AND b.id=d.id AND b.tier='Assisted'
-WHERE c.name='{name}' AND c.deleteDate IS NULL AND (retired.definition_id IS NULL OR a.guid IS NOT NULL OR b.guid IS NOT NULL) ORDER BY d.id LIMIT 96;
+WHERE c.name='{name}' AND c.deleteDate IS NULL AND (retired.definition_id IS NULL OR a.guid IS NOT NULL OR b.guid IS NOT NULL) ORDER BY d.id;
 SELECT JSON_OBJECT('kind','location','id',l.definition_id,'label',l.label,'visited',v.guid IS NOT NULL)
 FROM acore_characters.characters c CROSS JOIN azeroth_chronicles.location l
 LEFT JOIN azeroth_chronicles.visit v ON v.guid=c.guid AND v.id=l.definition_id AND v.zone=l.zone
 WHERE c.name='{name}' AND c.deleteDate IS NULL ORDER BY l.definition_id,l.zone LIMIT 16;
+SELECT JSON_OBJECT('kind','pvp_discovery','id',pd.id,'dimension',pd.dimension)
+FROM acore_characters.characters c JOIN azeroth_chronicles.pvp_discovery pd ON pd.guid=c.guid
+WHERE c.name='{name}' AND c.deleteDate IS NULL;
+SELECT JSON_OBJECT('kind','pvp_bg_win','bg_type',bw.bg_type,'wins',bw.wins)
+FROM acore_characters.characters c JOIN azeroth_chronicles.pvp_bg_wins bw ON bw.guid=c.guid
+WHERE c.name='{name}' AND c.deleteDate IS NULL;
+SELECT JSON_OBJECT('kind','pvp_hk','amount',hk.amount)
+FROM acore_characters.characters c JOIN azeroth_chronicles.pvp_hk_total hk ON hk.guid=c.guid
+WHERE c.name='{name}' AND c.deleteDate IS NULL LIMIT 1;
+SELECT JSON_OBJECT('kind','pvp_target','id',tc.id,'target_guid',tc.target_guid,'amount',tc.amount,'name',COALESCE(t.name,CONCAT('Opponent #',tc.target_guid)))
+FROM acore_characters.characters c JOIN azeroth_chronicles.pvp_target_count tc ON tc.guid=c.guid
+LEFT JOIN acore_characters.characters t ON t.guid=tc.target_guid
+WHERE c.name='{name}' AND c.deleteDate IS NULL ORDER BY tc.id,tc.amount DESC,tc.target_guid ASC LIMIT 50;
 SELECT JSON_OBJECT('kind','coverage','first',first_utc,'last',last_utc,'dropped',dropped)
 FROM azeroth_chronicles.coverage_gap ORDER BY boot DESC,seq DESC LIMIT 10;
 COMMIT;"""
@@ -98,10 +112,77 @@ def board(name, reader=read_inventory_sql):
     return board_rows(rows, realm)
 
 
+CLASSIC_CLASSES = (
+    (1, 'Warrior'), (2, 'Paladin'), (3, 'Hunter'), (4, 'Rogue'), (5, 'Priest'),
+    (7, 'Shaman'), (8, 'Mage'), (9, 'Warlock'), (11, 'Druid'),
+)
+ALL_CLASSES = (
+    (1, 'Warrior'), (2, 'Paladin'), (3, 'Hunter'), (4, 'Rogue'), (5, 'Priest'),
+    (6, 'Death Knight'), (7, 'Shaman'), (8, 'Mage'), (9, 'Warlock'), (11, 'Druid'),
+)
+BG_NAMES = (
+    'Warsong Gulch Wins', 'Arathi Basin Wins', 'Alterac Valley Wins',
+    'Eye of the Storm Wins', 'Strand of the Ancients Wins', 'Isle of Conquest Wins',
+)
+
+
+def pvp_criteria(row, discoveries, bg_wins, hk_total, targets):
+    rkind = row.get('rule_kind') or ''
+    ef = row.get('event_filter') or ''
+    head = ef.split(';', 1)[0]
+    nums = [int(x) for x in head.split(',') if x.isdigit()] if head else []
+    if rkind == 'pvp_duel' and len(nums) >= 1 and nums[0] == 99:
+        done_set = discoveries.get(row['id'], set())
+        return [dict(label=label, amount=1 if cid in done_set else 0, goal=1, done=cid in done_set)
+                for cid, label in CLASSIC_CLASSES]
+    if rkind == 'pvp_milestone' and len(nums) == 4:
+        req_hk, req_wins, bg_mask, per_bg = nums
+        items = []
+        if req_hk:
+            amt = min(req_hk, hk_total)
+            items.append(dict(label='Honorable Kills', amount=amt, goal=req_hk, done=amt >= req_hk))
+        if req_wins and bg_mask:
+            if per_bg:
+                for bit, label in enumerate(BG_NAMES):
+                    if not (bg_mask & (1 << bit)):
+                        continue
+                    amt = min(req_wins, bg_wins.get(bit + 1, 0))
+                    items.append(dict(label=label, amount=amt, goal=req_wins, done=amt >= req_wins))
+            else:
+                total = sum(bg_wins.get(bit + 1, 0) for bit in range(6) if bg_mask & (1 << bit))
+                amt = min(req_wins, total)
+                items.append(dict(label='Battleground Wins', amount=amt, goal=req_wins, done=amt >= req_wins))
+        return items
+    if rkind == 'pvp_kill' and len(nums) >= 9 and (nums[3] & 64) and nums[8]:
+        done_set = discoveries.get(row['id'], set())
+        mask = nums[8]
+        return [dict(label=label, amount=1 if cid in done_set else 0, goal=1, done=cid in done_set)
+                for cid, label in ALL_CLASSES if mask & (1 << (cid - 1))]
+    if rkind == 'pvp_kill' and len(nums) >= 1 and nums[0] == 4:
+        goal = row['goal']
+        return [dict(label=t['name'], amount=min(goal, t['amount']), goal=goal, done=t['amount'] >= goal)
+                for t in targets.get(row['id'], [])[:5]]
+    return []
+
+
 def board_rows(rows, realm):
     actor = next((r for r in rows if r['kind']=='character'), None)
     if not actor or actor['realm'] != realm:
         raise LookupError('Character or matching realm installation not found.')
+    discoveries = {}
+    bg_wins = {}
+    targets = {}
+    hk_total = int(actor.get('totalKills') or 0)
+    for r in rows:
+        k = r.get('kind')
+        if k == 'pvp_discovery':
+            discoveries.setdefault(r['id'], set()).add(r['dimension'])
+        elif k == 'pvp_bg_win':
+            bg_wins[r['bg_type']] = r['wins']
+        elif k == 'pvp_hk':
+            hk_total = max(hk_total, int(r.get('amount') or 0))
+        elif k == 'pvp_target':
+            targets.setdefault(r['id'], []).append(r)
     cards, history = [], []
     for row in rows:
         if row['kind'] != 'card':
@@ -109,6 +190,11 @@ def board_rows(rows, realm):
         if actor['running'] and not row['available'] and not (row['player'] or row['assisted']):
             continue
         row['locations'] = [p for p in rows if p['kind']=='location' and p['id']==row['id']]
+        if row['locations']:
+            row['criteria'] = [dict(label=z['label'], amount=1 if z['visited'] else 0, goal=1, done=bool(z['visited']))
+                               for z in row['locations']]
+        else:
+            row['criteria'] = pvp_criteria(row, discoveries, bg_wins, hk_total, targets)
         for tier in ('player', 'assisted'):
             if row[tier]:
                 history.append(dict(title=row['title'], tier=tier.title(), when=row[tier],

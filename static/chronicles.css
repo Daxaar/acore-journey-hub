@@ -38,6 +38,8 @@
 .chronicles .achievement-criteria summary{cursor:pointer;font-size:.8rem;color:var(--chron-gold)}
 .chronicles .achievement-criteria ul{display:grid;grid-template-columns:1fr 1fr;list-style:none;gap:.3rem .8rem;margin:.5rem 0 0;padding:0;font-size:.82rem}
 .chronicles .achievement-criteria li{padding:0}
+.chronicles .achievement-criteria li.done{color:var(--chron-gold)}
+.chronicles .achievement-criteria li.criterion-bar{display:grid;gap:.2rem}
 .chronicles .assist{color:#81c6bf}
 .chronicles #history{list-style:none;padding:0}
 .chronicles #history li{align-items:center;padding:.58rem 0;border-bottom:1px solid #bd9e5833}
@@ -67,10 +69,15 @@
 #event-filters .event-filter-grid{
  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 13rem),1fr));gap:.75rem 1rem
 }
-#event-filters #hunt-filters{display:contents}
+#event-filters #hunt-filters,#event-filters #pvp-kill-filters,#event-filters #pvp-duel-filters,#event-filters #pvp-match-filters,#event-filters #pvp-milestone-filters,#event-filters #pvp-objective-filters{display:contents}
 #event-filters :is(input,select){width:100%;max-width:none;min-width:0;box-sizing:border-box}
 #event-filters input[type=checkbox]{width:auto;flex:none;margin:0;accent-color:var(--chron-gold)}
 #event-filters .event-filter-checkbox{flex-direction:row;align-items:center;align-self:center}
+#event-filters .pvp-class-group{grid-column:1/-1;display:grid;gap:.45rem;padding:.55rem .7rem;border:1px solid var(--chron-line);border-radius:6px;background:rgba(0,0,0,.18)}
+#event-filters .pvp-class-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.45rem;font-size:.9rem;color:var(--chron-muted)}
+#event-filters .pvp-class-actions{display:flex;flex-wrap:wrap;gap:.35rem}
+#event-filters .pvp-class-actions button{padding:.2rem .5rem;font-size:.82rem}
+#event-filters .pvp-class-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr));gap:.35rem .75rem}
 
 #management-catalogue .order-heading h3{margin:0;font-size:1.15rem;color:var(--chron-gold)}
 #management-catalogue .order-heading{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:1.2rem 0 .55rem}

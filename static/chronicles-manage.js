@@ -11,44 +11,181 @@
     fish_filtered:['Fish caught with zone or item filters',[]],
     hunt_count:['Defeat outdoor creatures',[]],
     hunt_distinct:['Defeat different outdoor creatures',[]],
-    character_state:['Saved character progress',[[1,'Level'],[2,'Gold held'],[3,'Played days'],[4,'Distinct quests'],[5,'Lowest base Fishing, Cooking and First Aid skill']]]
+    pvp_kill:['PvP kills, streaks & honorable kills',[]],
+    pvp_duel:['PvP duel victories',[]],
+    pvp_match:['Battlegrounds, arenas & Wintergrasp',[]],
+    pvp_milestone:['PvP milestone (HKs + BG wins)',[]],
+    pvp_objective:['World PvP objectives, loot & raids',[]],
+    character_state:['Saved character progress',[[1,'Level'],[2,'Gold held'],[3,'Played days'],[4,'Distinct quests'],[5,'Lowest base Fishing, Cooking and First Aid skill'],[6,'Lifetime honorable kills']]]
   };
-  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',hunt:'Combat & Hunting',quest:'Progression',
+  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',hunt:'Combat & Hunting',pvp:'PvP',quest:'Progression',
     economy:'Commerce',professions:'Professions',archived:'Archived',withheld:'Withheld'};
   const drafts=new Map();
   let pendingOrders=new Map();
   let submittingOrder=false;
   let dragged=null;
   let token='', definitions=[], canPublish=false;
-  const correctionTypes = new Set([...Object.keys(types),'fish_filtered']);
-  const filteredEvents=new Set(['fish_filtered','hunt_count','hunt_distinct']);
+  const pvpEvents=new Set(['pvp_kill','pvp_duel','pvp_match','pvp_milestone','pvp_objective']);
+  const correctionTypes = new Set([...Object.keys(types).filter(k=>k!=='pvp_milestone'),'fish_filtered']);
+  const filteredEvents=new Set(['fish_filtered','hunt_count','hunt_distinct',...pvpEvents]);
+  const zoneKinds=new Set(['fish_filtered','hunt_count','hunt_distinct','pvp_kill','pvp_duel','pvp_objective']);
+  function setKillClassMask(mask){
+    for(const box of $('pvp-kill-classes').querySelectorAll('input[data-class-bit]'))
+      box.checked=!!(mask&Number(box.dataset.classBit));
+  }
+  function readKillClassMask(){
+    let mask=0;
+    for(const box of $('pvp-kill-classes').querySelectorAll('input[data-class-bit]'))
+      if(box.checked)mask|=Number(box.dataset.classBit);
+    return mask;
+  }
+  function setZoneValue(zone){
+    const picker=$('event-zone');
+    picker.value=[...picker.options].some(option=>Number(option.value)===zone)?String(zone):'custom';
+    $('custom-zone').value=zone||'';
+  }
   function filterFields(kind){
     $('event-filters').hidden=!filteredEvents.has(kind);
     $('event-filters').disabled=$('event-filters').hidden;
-    $('hunt-filters').hidden=kind==='fish_filtered';
+    const showZone=zoneKinds.has(kind);
+    $('event-zone').parentElement.hidden=!showZone;
+    $('hunt-filters').hidden=kind!=='hunt_count'&&kind!=='hunt_distinct';
     $('fish-item-label').hidden=kind!=='fish_filtered';
-    $('custom-zone-label').hidden=$('event-zone').value!=='custom';
+    $('pvp-kill-filters').hidden=kind!=='pvp_kill';
+    $('pvp-duel-filters').hidden=kind!=='pvp_duel';
+    $('pvp-match-filters').hidden=kind!=='pvp_match';
+    $('pvp-milestone-filters').hidden=kind!=='pvp_milestone';
+    $('pvp-objective-filters').hidden=kind!=='pvp_objective';
+    $('custom-zone-label').hidden=!showZone||$('event-zone').value!=='custom';
     $('custom-zone').disabled=$('custom-zone-label').hidden;
   }
-  function fillFilter(encoded){
-    const [filters,levels='']=(encoded||'').split(';');
-    const [zone=0,type=0,rare=0,item=0,...entries]=filters.split(',').filter(Boolean).map(Number);
-    const [minimum=0,maximum=0,above=0,playerMaximum=0]=levels.split(',').map(Number);
+  function fillFilter(encoded,kind){
+    const [filters,tail='']=(encoded||'').split(';');
+    const nums=filters.split(',').filter(Boolean).map(Number);
+    if(kind==='pvp_kill'){
+      const [mode=0,zone=0,area=0,flags=0,minLvl=0,winSec=0,streak=0,minHp=0,classMask=0]=nums;
+      setZoneValue(zone);
+      $('pvp-kill-mode').value=String(mode);
+      $('pvp-area').value=area||'';
+      $('pvp-min-levels').value=minLvl||'';
+      $('pvp-window-sec').value=winSec||'';
+      $('pvp-target-streak').value=streak||'';
+      $('pvp-min-hp').value=minHp||'';
+      $('pvp-flag-capital').checked=!!(flags&1);
+      $('pvp-flag-openworld').checked=!!(flags&2);
+      $('pvp-flag-ungrouped').checked=!!(flags&4);
+      $('pvp-flag-unassisted').checked=!!(flags&8);
+      $('pvp-flag-singlematch').checked=!!(flags&32);
+      $('pvp-flag-distinct-class').checked=!!(flags&64);
+      setKillClassMask(classMask);
+      return;
+    }
+    if(kind==='pvp_duel'){
+      const [oppClass=0,flags=0,zone=0,maxDmg=0]=nums;
+      setZoneValue(zone);
+      $('pvp-duel-class').value=String(oppClass);
+      $('pvp-duel-maxdmg').value=maxDmg||'';
+      $('pvp-duel-mirror').checked=!!(flags&1);
+      $('pvp-duel-atlevel').checked=!!(flags&2);
+      $('pvp-duel-approx').checked=!!(flags&4);
+      $('pvp-duel-unarmed').checked=!!(flags&8);
+      $('pvp-duel-streak').checked=!!(flags&16);
+      $('pvp-duel-contested').checked=!!(flags&32);
+      return;
+    }
+    if(kind==='pvp_match'){
+      const [mtype=0,arenaSize=0,flags=0,minHk=0,minObj=0,minBots=0]=nums;
+      $('pvp-match-type').value=String(mtype);
+      $('pvp-arena-size').value=String(arenaSize);
+      $('pvp-match-hk').value=minHk||'';
+      $('pvp-match-obj').value=minObj||'';
+      $('pvp-match-bots').value=minBots||'';
+      $('pvp-match-win').checked=!!(flags&1);
+      $('pvp-match-zero-deaths').checked=!!(flags&2);
+      $('pvp-match-top-kb').checked=!!(flags&4);
+      $('pvp-match-rivalry').checked=!!(flags&8);
+      $('pvp-match-wsg').checked=!!(flags&16);
+      $('pvp-match-ab').checked=!!(flags&32);
+      $('pvp-match-av').checked=!!(flags&64);
+      return;
+    }
+    if(kind==='pvp_milestone'){
+      const [reqHk=0,reqWins=0,bgMask=63,perBg=0]=nums;
+      $('pvp-ms-hk').value=reqHk||'';
+      $('pvp-ms-wins').value=reqWins||'';
+      $('pvp-ms-mask').value=String(bgMask);
+      $('pvp-ms-perbg').checked=!!perBg;
+      return;
+    }
+    if(kind==='pvp_objective'){
+      const [objType=1,zone=0,item=0,source=0,flags=0]=nums;
+      setZoneValue(zone);
+      $('pvp-obj-type').value=String(objType);
+      $('pvp-obj-item').value=item||'';
+      $('pvp-obj-source').value=source||'';
+      $('pvp-obj-flag1').checked=!!(flags&1);
+      $('pvp-obj-entries').value=tail;
+      return;
+    }
+    const [zone=0,type=0,rare=0,item=0,...entries]=nums;
+    const [minimum=0,maximum=0,above=0,playerMaximum=0]=tail.split(',').map(Number);
     $('creature-min-level').value=minimum||'';
     $('creature-max-level').value=maximum||'';
     $('creature-levels-above').value=above||'';
     $('player-max-level').value=playerMaximum||'';
-    const picker=$('event-zone');
-    picker.value=[...picker.options].some(option=>Number(option.value)===zone)?String(zone):'custom';
-    $('custom-zone').value=zone||'';
+    setZoneValue(zone);
     $('creature-type').value=String(type);
     $('rare-creatures').checked=!!rare;
     $('fish-item').value=item||'';
     $('creature-entries').value=entries.join(',');
   }
   function selector(kind){
-    const zone=Number($('event-zone').value==='custom'?$('custom-zone').value:$('event-zone').value);
-    if($('event-zone').value==='custom'&&!zone)throw Error('Enter a zone ID.');
+    const readZone=()=>{
+      const zone=Number($('event-zone').value==='custom'?$('custom-zone').value:$('event-zone').value);
+      if($('event-zone').value==='custom'&&!zone)throw Error('Enter a zone ID.');
+      return zone;
+    };
+    if(kind==='pvp_kill'){
+      const flags=($('pvp-flag-capital').checked?1:0)|($('pvp-flag-openworld').checked?2:0)|
+        ($('pvp-flag-ungrouped').checked?4:0)|($('pvp-flag-unassisted').checked?8:0)|
+        ($('pvp-flag-singlematch').checked?32:0)|($('pvp-flag-distinct-class').checked?64:0);
+      const classMask=readKillClassMask();
+      const base=[Number($('pvp-kill-mode').value),readZone(),Number($('pvp-area').value)||0,flags,
+        Number($('pvp-min-levels').value)||0,Number($('pvp-window-sec').value)||0,
+        Number($('pvp-target-streak').value)||0,Number($('pvp-min-hp').value)||0];
+      if(classMask)base.push(classMask);
+      return base.join(',');
+    }
+    if(kind==='pvp_duel'){
+      const flags=($('pvp-duel-mirror').checked?1:0)|($('pvp-duel-atlevel').checked?2:0)|
+        ($('pvp-duel-approx').checked?4:0)|($('pvp-duel-unarmed').checked?8:0)|
+        ($('pvp-duel-streak').checked?16:0)|($('pvp-duel-contested').checked?32:0);
+      return [Number($('pvp-duel-class').value),flags,readZone(),Number($('pvp-duel-maxdmg').value)||0].join(',');
+    }
+    if(kind==='pvp_match'){
+      const flags=($('pvp-match-win').checked?1:0)|($('pvp-match-zero-deaths').checked?2:0)|
+        ($('pvp-match-top-kb').checked?4:0)|($('pvp-match-rivalry').checked?8:0)|
+        ($('pvp-match-wsg').checked?16:0)|($('pvp-match-ab').checked?32:0)|($('pvp-match-av').checked?64:0);
+      return [Number($('pvp-match-type').value),Number($('pvp-arena-size').value),flags,
+        Number($('pvp-match-hk').value)||0,Number($('pvp-match-obj').value)||0,
+        Number($('pvp-match-bots').value)||0].join(',');
+    }
+    if(kind==='pvp_milestone'){
+      return [Number($('pvp-ms-hk').value)||0,Number($('pvp-ms-wins').value)||0,
+        Number($('pvp-ms-mask').value)||0,$('pvp-ms-perbg').checked?1:0].join(',');
+    }
+    if(kind==='pvp_objective'){
+      const objType=Number($('pvp-obj-type').value);
+      const base=[objType,readZone(),Number($('pvp-obj-item').value)||0,
+        Number($('pvp-obj-source').value)||0,$('pvp-obj-flag1').checked?1:0].join(',');
+      if(objType===2){
+        const entries=$('pvp-obj-entries').value.trim();
+        if(!entries||!/^\d+(?:\s*,\s*\d+)*$/.test(entries))throw Error('Enter comma-separated creature IDs.');
+        return base+';'+entries.split(',').map(Number).sort((a,b)=>a-b).join(',');
+      }
+      return base;
+    }
+    const zone=readZone();
     if(kind==='fish_filtered')return [zone,0,0,Number($('fish-item').value)].join(',');
     const entries=$('creature-entries').value.trim();
     if(entries&&!/^\d+(?:\s*,\s*\d+)*$/.test(entries))throw Error('Enter comma-separated creature IDs.');
@@ -183,7 +320,7 @@
         $('title').value=row.title.length<=53?row.title+' (copy)':row.title;
         $('points').value=row.points;
         $('correction-goal').value=row.goal;
-        if(row.event_filter)fillFilter(row.event_filter);
+        if(row.event_filter)fillFilter(row.event_filter,row.kind);
         if(row.kind==='fish_window'){
           $('start').value=clockTime(Math.floor(row.target/1440));
           $('end').value=clockTime(row.target%1440);
@@ -200,10 +337,12 @@
   function categoryOf(achievement){
     if(achievement.retired)return achievement.archived?'archived':'withheld';
     if(achievement.kind.startsWith('hunt_'))return 'hunt';
+    if(achievement.kind.startsWith('pvp_'))return 'pvp';
     if(achievement.kind==='visit'||achievement.kind==='boss')return achievement.kind;
     if(achievement.kind==='character_state'){
       if(achievement.target===2)return 'economy';
       if(achievement.target===5)return 'professions';
+      if(achievement.target===6)return 'pvp';
       return 'quest';
     }
     return 'fish';
@@ -488,9 +627,14 @@
   $('correction-goal').oninput=correction;
   $('manage-refresh').onclick=load;
   $('catalogue-filter').onchange=renderCatalogue;
+  $('pvp-class-any').onclick=()=>{setKillClassMask(0);$('pvp-flag-distinct-class').checked=false;};
+  $('pvp-class-classic').onclick=()=>setKillClassMask(1503);
+  $('pvp-class-all').onclick=()=>setKillClassMask(1535);
   $('catalogue-create').onclick=()=>{
     $('action').value='create';
     for(const key of ['title','objective','display-order'])$(key).value='';
+    setKillClassMask(0);
+    $('pvp-flag-distinct-class').checked=false;
     fields();fill();
     $('title').focus();
   };

@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage achievements · Azeroth Chronicles</title><link rel="icon" href="/emblem.svg">
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=4">
-<script src="/appearance.js"></script><script src="/chronicles-manage.js?v=6" defer></script></head>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=6">
+<script src="/appearance.js"></script><script src="/chronicles-manage.js?v=8" defer></script></head>
 <body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
 <div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
 <nav class="page-nav" aria-label="Pages">
@@ -67,6 +67,11 @@
 <option value="14">Durotar</option><option value="85">Tirisfal Glades</option>
 <option value="215">Mulgore</option><option value="17">The Barrens</option>
 <option value="148">Darkshore</option><option value="33">Stranglethorn Vale</option>
+<option value="267">Hillsbrad Foothills</option><option value="331">Ashenvale</option>
+<option value="440">Tanaris</option><option value="25">Blackrock Mountain</option>
+<option value="1377">Silithus</option><option value="3518">Nagrand</option>
+<option value="3521">Zangarmarsh</option><option value="3519">Terokkar Forest</option>
+<option value="394">Grizzly Hills</option><option value="4197">Wintergrasp</option>
 <option value="custom">Other zone ID</option></select></label>
 <label id="custom-zone-label" hidden>Zone ID <input id="custom-zone" type="number" min="1" max="4294967295"></label>
 <span id="hunt-filters">
@@ -83,6 +88,97 @@
 <label class="event-filter-checkbox"><input id="rare-creatures" type="checkbox"> Rare and rare elite only</label>
 </span>
 <label id="fish-item-label">Fish item ID <input id="fish-item" type="number" min="1" max="4294967295" placeholder="Any fish"></label>
+<span id="pvp-kill-filters" hidden>
+<label>PvP kill mode <select id="pvp-kill-mode">
+<option value="0">Honorable kills</option><option value="1">Killing blows</option>
+<option value="2">Single-life HK streak</option><option value="3">Single-life kill streak</option>
+<option value="4">Same-opponent nemesis</option><option value="5">Revenge within window</option>
+<option value="6">Rapid multi-kill</option><option value="7">Low-health comeback</option>
+<option value="8">Bounty hunter (target streak)</option><option value="9">Execute-range killing blow</option>
+<option value="10">Interrupt healer &amp; kill</option><option value="11">Destroy siege vehicles</option></select></label>
+<label>Area / capital pair <input id="pvp-area" type="number" min="0" max="4294967295" placeholder="0 = any (1-4 if capital)"></label>
+<label>Min levels above <input id="pvp-min-levels" type="number" min="0" max="255" placeholder="0"></label>
+<label>Window (seconds) <input id="pvp-window-sec" type="number" min="0" max="3600" placeholder="0"></label>
+<label>Target streak <input id="pvp-target-streak" type="number" min="0" max="255" placeholder="0"></label>
+<label>Health % below <input id="pvp-min-hp" type="number" min="0" max="100" placeholder="0"></label>
+<label class="event-filter-checkbox"><input id="pvp-flag-capital" type="checkbox"> Opposing faction capital</label>
+<label class="event-filter-checkbox"><input id="pvp-flag-openworld" type="checkbox"> Open world only</label>
+<label class="event-filter-checkbox"><input id="pvp-flag-ungrouped" type="checkbox"> Ungrouped</label>
+<label class="event-filter-checkbox"><input id="pvp-flag-unassisted" type="checkbox"> Strict solo unassisted</label>
+<label class="event-filter-checkbox"><input id="pvp-flag-singlematch" type="checkbox"> Single battle/match</label>
+<div class="pvp-class-group">
+<div class="pvp-class-head"><span>Opponent classes (leave all unchecked for any class)</span>
+<span class="pvp-class-actions">
+<button type="button" id="pvp-class-any">Any</button>
+<button type="button" id="pvp-class-classic">Classic 9</button>
+<button type="button" id="pvp-class-all">All 10</button>
+</span></div>
+<div class="pvp-class-grid" id="pvp-kill-classes">
+<label class="event-filter-checkbox"><input type="checkbox" data-class-bit="1"> Warrior</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-class-bit="2"> Paladin</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-class-bit="4"> Hunter</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-class-bit="8"> Rogue</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-class-bit="16"> Priest</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-class-bit="32"> Death Knight</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-class-bit="64"> Shaman</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-class-bit="128"> Mage</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-class-bit="256"> Warlock</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-class-bit="1024"> Druid</label>
+</div>
+<label class="event-filter-checkbox"><input id="pvp-flag-distinct-class" type="checkbox"> Each selected class once (expandable checklist &mdash; HKs / Killing blows only)</label>
+</div>
+</span>
+<span id="pvp-duel-filters" hidden>
+<label>Opponent class <select id="pvp-duel-class">
+<option value="0">Any class</option><option value="99">All 9 classic classes (excl. DK)</option>
+<option value="1">Warrior</option><option value="2">Paladin</option><option value="3">Hunter</option>
+<option value="4">Rogue</option><option value="5">Priest</option><option value="6">Death Knight</option>
+<option value="7">Shaman</option><option value="8">Mage</option><option value="9">Warlock</option>
+<option value="11">Druid</option></select></label>
+<label>Max damage % taken <input id="pvp-duel-maxdmg" type="number" min="0" max="100" placeholder="0 = any"></label>
+<label class="event-filter-checkbox"><input id="pvp-duel-mirror" type="checkbox"> Mirror match (same class)</label>
+<label class="event-filter-checkbox"><input id="pvp-duel-atlevel" type="checkbox"> Opponent at or above level</label>
+<label class="event-filter-checkbox"><input id="pvp-duel-approx" type="checkbox"> Appropriately levelled (-2+)</label>
+<label class="event-filter-checkbox"><input id="pvp-duel-unarmed" type="checkbox"> Unarmed (no weapon/shield)</label>
+<label class="event-filter-checkbox"><input id="pvp-duel-streak" type="checkbox"> Consecutive win streak</label>
+<label class="event-filter-checkbox"><input id="pvp-duel-contested" type="checkbox"> Contested territory outdoors</label>
+</span>
+<span id="pvp-match-filters" hidden>
+<label>Match type <select id="pvp-match-type">
+<option value="0">Any battleground</option><option value="1">Warsong Gulch</option>
+<option value="2">Arathi Basin</option><option value="3">Alterac Valley</option>
+<option value="4">Eye of the Storm</option><option value="5">Strand of the Ancients</option>
+<option value="6">Isle of Conquest</option><option value="10">Arena</option>
+<option value="11">Battle for Wintergrasp</option></select></label>
+<label>Arena bracket <select id="pvp-arena-size">
+<option value="0">Any</option><option value="2">2v2</option><option value="3">3v3</option><option value="5">5v5</option></select></label>
+<label>Min match HKs <input id="pvp-match-hk" type="number" min="0" max="1000" placeholder="0"></label>
+<label>Min objectives <input id="pvp-match-obj" type="number" min="0" max="100" placeholder="0"></label>
+<label>Min bot teammates <input id="pvp-match-bots" type="number" min="0" max="5" placeholder="0"></label>
+<label class="event-filter-checkbox"><input id="pvp-match-win" type="checkbox"> Win required</label>
+<label class="event-filter-checkbox"><input id="pvp-match-zero-deaths" type="checkbox"> Zero deaths</label>
+<label class="event-filter-checkbox"><input id="pvp-match-top-kb" type="checkbox"> Most killing blows</label>
+<label class="event-filter-checkbox"><input id="pvp-match-rivalry" type="checkbox"> Same arena comp in session</label>
+<label class="event-filter-checkbox"><input id="pvp-match-wsg" type="checkbox"> WSG flag captures</label>
+<label class="event-filter-checkbox"><input id="pvp-match-ab" type="checkbox"> AB bases assaulted</label>
+<label class="event-filter-checkbox"><input id="pvp-match-av" type="checkbox"> AV towers assaulted</label>
+</span>
+<span id="pvp-milestone-filters" hidden>
+<label>Required lifetime HKs <input id="pvp-ms-hk" type="number" min="0" max="1000000" placeholder="0"></label>
+<label>Required BG wins <input id="pvp-ms-wins" type="number" min="0" max="10000" placeholder="0"></label>
+<label>BG bitmask (1-63) <input id="pvp-ms-mask" type="number" min="0" max="63" value="63"></label>
+<label class="event-filter-checkbox"><input id="pvp-ms-perbg" type="checkbox"> Require wins in each selected BG</label>
+</span>
+<span id="pvp-objective-filters" hidden>
+<label>Objective type <select id="pvp-obj-type">
+<option value="1">Loot item from chest/object</option>
+<option value="2">Defeat creature IDs</option>
+<option value="3">Silithyst turn-in</option></select></label>
+<label>Item / spell ID <input id="pvp-obj-item" type="number" min="0" max="4294967295" placeholder="0"></label>
+<label>Source object ID <input id="pvp-obj-source" type="number" min="0" max="4294967295" placeholder="0"></label>
+<label>Creature IDs <input id="pvp-obj-entries" inputmode="text" maxlength="703" placeholder="Comma-separated (for boss raid)"></label>
+<label class="event-filter-checkbox"><input id="pvp-obj-flag1" type="checkbox"> Own-bot raid / PvP-flagged</label>
+</span>
 </div>
 </fieldset>
 <fieldset id="time-window" hidden>

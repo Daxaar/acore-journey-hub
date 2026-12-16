@@ -19,12 +19,18 @@ TYPES = {
     'fish_filtered': (0,),
     'hunt_count': (0,),
     'hunt_distinct': (0,),
-    'character_state': (1, 2, 3, 4, 5),
+    'pvp_kill': (0,),
+    'pvp_duel': (0,),
+    'pvp_match': (0,),
+    'pvp_milestone': (0,),
+    'pvp_objective': (0,),
+    'character_state': (1, 2, 3, 4, 5, 6),
 }
 
 
 CATEGORY_NAMES = {'fish': 'Fishing', 'visit': 'Exploration', 'boss': 'Dungeons', 'quest': 'Progression',
-                  'hunt': 'Combat & Hunting', 'economy': 'Commerce', 'professions': 'Professions', 'archived': 'Archived'}
+                  'hunt': 'Combat & Hunting', 'pvp': 'PvP', 'economy': 'Commerce', 'professions': 'Professions',
+                  'archived': 'Archived'}
 
 
 def reorder_request(payload):
@@ -32,7 +38,7 @@ def reorder_request(payload):
     if not isinstance(category, str) or category not in CATEGORY_NAMES:
         raise ValueError('Choose an achievement category.')
     for ids in (before, after):
-        if (not isinstance(ids, list) or not 2 <= len(ids) <= 96
+        if (not isinstance(ids, list) or not 2 <= len(ids) <= 65535
                 or any(type(id_) is not int or not 1 <= id_ <= 65535 for id_ in ids)
                 or len(set(ids)) != len(ids)):
             raise ValueError('Choose a valid category order.')
@@ -59,10 +65,101 @@ def display_text(payload, key, limit):
     return value
 
 
-FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct'}
+PVP_EVENTS = {'pvp_kill', 'pvp_duel', 'pvp_match', 'pvp_milestone', 'pvp_objective'}
+FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct'} | PVP_EVENTS
+
+
+def pvp_selector(payload, kind, goal):
+    selector = payload.get('event_filter')
+    if not isinstance(selector, str) or not selector or len(selector) > 768:
+        raise ValueError('Choose valid PvP filters.')
+    head, sep, tail = selector.partition(';')
+    if not re.fullmatch(r'[0-9]{1,10}(?:,[0-9]{1,10}){3,8}', head):
+        raise ValueError('Choose valid PvP filters.')
+    fields = list(map(int, head.split(',')))
+    if any(v > 4_294_967_295 for v in fields):
+        raise ValueError('PvP filter value is out of range.')
+    if kind == 'pvp_kill':
+        if sep or len(fields) not in (8, 9):
+            raise ValueError('PvP kill filters require 8 or 9 numeric fields.')
+        mode, zone, area, flags, min_lvl, win_sec, streak, min_hp = fields[:8]
+        class_mask = fields[8] if len(fields) == 9 else 0
+        if (mode > 11 or flags > 127 or min_lvl > 255 or win_sec > 3600
+                or streak > 255 or min_hp > 100 or ((flags & 1) and area > 4)
+                or (class_mask & ~1535) != 0):
+            raise ValueError('PvP kill filter values are out of range.')
+        if mode == 11 and class_mask:
+            raise ValueError('Opponent class filters cannot be used with siege vehicle kills.')
+        if flags & 64:
+            if mode not in (0, 1) or not class_mask:
+                raise ValueError('Distinct class checklist requires Honorable Kills or Killing Blows and at least one selected class.')
+            if not goal or goal > bin(class_mask).count('1'):
+                raise ValueError('Goal cannot exceed the number of selected classes for a distinct class checklist.')
+        if mode in (5, 6, 10) and not win_sec:
+            raise ValueError('Enter a time window in seconds for this PvP kill mode.')
+        if mode in (7, 9) and not min_hp:
+            raise ValueError('Enter a target health percentage for this PvP kill mode.')
+        if mode == 8 and not streak:
+            raise ValueError('Enter the target kill streak for Bounty Hunter.')
+        out = fields[:8] + ([class_mask] if class_mask else [])
+        return ','.join(map(str, out))
+    if kind == 'pvp_duel':
+        if sep or len(fields) != 4:
+            raise ValueError('PvP duel filters require 4 numeric fields.')
+        opp_class, flags, zone, max_dmg = fields
+        valid_class = opp_class in (0, 99) or (1 <= opp_class <= 11 and opp_class != 10)
+        if not valid_class or flags > 63 or max_dmg > 100:
+            raise ValueError('PvP duel filter values are out of range.')
+        if opp_class == 99 and goal > 9:
+            raise ValueError('Distinct classic classes goal cannot exceed 9.')
+        return ','.join(map(str, fields))
+    if kind == 'pvp_match':
+        if sep or len(fields) != 6:
+            raise ValueError('PvP match filters require 6 numeric fields.')
+        mtype, arena_size, flags, min_hk, min_obj, min_bots = fields
+        if (mtype not in (*range(7), 10, 11) or arena_size not in (0, 2, 3, 5)
+                or (arena_size and mtype != 10) or flags > 127 or min_hk > 1000
+                or min_obj > 100 or min_bots > 5):
+            raise ValueError('PvP match filter values are out of range.')
+        return ','.join(map(str, fields))
+    if kind == 'pvp_milestone':
+        if sep or len(fields) != 4:
+            raise ValueError('PvP milestone filters require 4 numeric fields.')
+        req_hk, req_wins, bg_mask, per_bg = fields
+        if req_hk > 1_000_000 or req_wins > 10_000 or bg_mask > 63 or per_bg > 1:
+            raise ValueError('PvP milestone values are out of range.')
+        if not req_hk and (not req_wins or not bg_mask):
+            raise ValueError('Enter honorable kills or battleground wins for a PvP milestone.')
+        bg_count = bin(bg_mask).count('1')
+        expected = (1 if req_hk else 0) + (bg_count * req_wins if per_bg else (req_wins if bg_count else 0))
+        if not expected or goal != expected:
+            raise ValueError(f'Goal must be {expected} for this PvP milestone.')
+        return ','.join(map(str, fields))
+    # pvp_objective
+    if len(fields) != 5:
+        raise ValueError('PvP objective filters require 5 numeric fields.')
+    obj_type, zone, item_or_spell, source_entry, flags = fields
+    if obj_type not in (1, 2, 3) or flags > 15:
+        raise ValueError('PvP objective filter values are out of range.')
+    if obj_type == 1:
+        if sep or not item_or_spell:
+            raise ValueError('Enter an item ID for a PvP loot objective.')
+        return ','.join(map(str, fields))
+    if obj_type == 2:
+        if not sep or not re.fullmatch(r'[0-9]{1,10}(?:,[0-9]{1,10}){0,63}', tail):
+            raise ValueError('Enter comma-separated creature IDs for a PvP raid boss objective.')
+        entries = list(map(int, tail.split(',')))
+        if 0 in entries or any(v > 4_294_967_295 for v in entries) or len(entries) != len(set(entries)):
+            raise ValueError('Enter each valid creature ID once.')
+        return ','.join(map(str, fields)) + ';' + ','.join(map(str, sorted(entries)))
+    if sep or not item_or_spell:
+        raise ValueError('Enter a spell ID for a Silithyst turn-in objective.')
+    return ','.join(map(str, fields))
 
 
 def event_selector(payload, kind, goal):
+    if kind in PVP_EVENTS:
+        return pvp_selector(payload, kind, goal)
     selector = payload.get('event_filter')
     if not isinstance(selector, str) or len(selector) > 768:
         raise ValueError('Choose valid zone, creature or fish filters.')
@@ -150,10 +247,10 @@ SELECT JSON_OBJECT('row','definition','id',d.id,'revision',d.revision,'title',d.
  'display_order',d.display_order,'event_filter',COALESCE(f.selector,''),'retired',r.definition_id IS NOT NULL,'archived',COALESCE(r.show_archive,0))
 FROM azeroth_chronicles.definition d LEFT JOIN azeroth_chronicles.event_filter f ON f.definition_id=d.id
 LEFT JOIN azeroth_chronicles.catalogue_retired r ON r.definition_id=d.id
-ORDER BY d.id LIMIT 96;
+ORDER BY d.id;
 SELECT JSON_OBJECT('row','request','id',id,'definition_id',definition_id,'action',action,
  'title',title,'category',IF(action='reorder',kind,''),'ordering',IF(action='reorder',IF(status='pending',ordering,''),''),'status',status,'result',result,'previous_goal',previous_goal,'goal',goal,'when',submitted_utc)
-FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 32;
+FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 64;
 COMMIT;""")
     if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):
         raise DatabaseError('Chronicles editor realm mismatch.')
@@ -173,7 +270,7 @@ def submit(payload, run=subprocess.run):
     realm = realm_id()
     if not realm:
         raise DatabaseError('The local Chronicles catalogue writer is unavailable.')
-    capacity = 0 if batch else 31
+    capacity = 0 if batch else 255
     statements = [
         "START TRANSACTION;",
         f"SET @allowed = EXISTS(SELECT 1 FROM installation WHERE singleton=1 AND realm={realm} AND version_no=1)"

@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const el=id=>document.getElementById(id);
-  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',hunt:'Combat & Hunting',quest:'Progression',economy:'Commerce',professions:'Professions'};
+  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',hunt:'Combat & Hunting',pvp:'PvP',quest:'Progression',economy:'Commerce',professions:'Professions'};
   const expanded=new Set();
   let groups=[], fallback=[], selected='', category='', board=null;
   let rosterVersion=0,boardVersion=0,busy=0,signature='';
@@ -68,12 +68,22 @@
     bar.setAttribute('aria-label',a.title+' Player progress');
     const points=node(main,'div',null,'achievement-points');
     node(points,'strong',a.points);node(points,'span','points');
-    if(a.locations?.length){
+    const criteria=a.criteria?.length?a.criteria:(a.locations||[]).map(z=>({label:z.label,amount:z.visited?1:0,goal:1,done:!!z.visited}));
+    if(criteria.length){
       const details=node(row,'details',null,'achievement-criteria');
       details.open=expanded.has(a.id);
-      node(details,'summary','Criteria · '+a.locations.filter(z=>z.visited).length+' / '+a.locations.length);
+      node(details,'summary','Criteria · '+criteria.filter(c=>c.done).length+' / '+criteria.length);
       const items=node(details,'ul');
-      for(const zone of a.locations)node(items,'li',(zone.visited?'✓ ':'○ ')+zone.label);
+      for(const c of criteria){
+        if(c.goal>1){
+          const li=node(items,'li',null,'criterion-bar'+(c.done?' done':''));
+          node(li,'span',(c.done?'✓ ':'○ ')+c.label+' · '+c.amount.toLocaleString()+' / '+c.goal.toLocaleString());
+          const pbar=node(li,'progress');
+          pbar.max=c.goal;pbar.value=c.amount;
+        }else{
+          node(items,'li',(c.done?'✓ ':'○ ')+c.label,c.done?'done':'');
+        }
+      }
       details.addEventListener('toggle',()=>{if(details.open)expanded.add(a.id);else expanded.delete(a.id);});
     }
   }

@@ -54,7 +54,7 @@ def remote(url, path, payload=None, token=None):
         headers.update({'X-Dashboard-Token': token, 'Content-Type': 'application/json'})
     try:
         with build_opener(NoRedirect()).open(Request(url+path, data, headers), timeout=8) as response:
-            return json.loads(response.read(256_000))
+            return json.loads(response.read(2_000_000))
     except (OSError, ValueError) as exc:
         raise DatabaseError('A3 did not confirm the request. Refresh the sync list before trying again.') from exc
 
@@ -151,8 +151,8 @@ def outgoing(payload=None):
         if new_ids != available[:len(new_ids)]:
             raise ValueError('Select new achievements in ID order so A3 assigns matching IDs.')
         actions = [action for item in selected for action in item['actions']]
-        if len(actions) > 32:
-            raise ValueError('Select fewer changes. A3 can queue 32 requests at a time.')
+        if len(actions) > 128:
+            raise ValueError('Select fewer changes. A3 can queue 128 requests at a time.')
         session = remote(url, '/api/session')
         return remote(url, PATH, {'target': result['target'], 'actions': actions}, session['token'])
 
@@ -166,7 +166,7 @@ def incoming(payload):
                 item['status'] == 'pending' for item in target['requests']):
             raise ValueError('The A3 catalogue changed. Refresh the A2 review.')
         actions = payload.get('actions')
-        if not isinstance(actions, list) or not 1 <= len(actions) <= 32 or any(
+        if not isinstance(actions, list) or not 1 <= len(actions) <= 128 or any(
                 not isinstance(action, dict) for action in actions):
-            raise ValueError('Send up to 32 catalogue requests.')
+            raise ValueError('Send up to 128 catalogue requests.')
         return submit(actions)
