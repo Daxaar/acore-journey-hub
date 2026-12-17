@@ -854,6 +854,18 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                         self.json_response(200, chronicles_sync.outgoing())
                 except (DatabaseError, OSError):
                     self.json_response(503, {'error': 'The A3 catalogue is unavailable.'})
+            elif path == '/api/chronicles/manage/progress':
+                try:
+                    params = parse_qs(urlsplit(self.path).query)
+                    if set(params) != {'id'} or len(params['id']) != 1 or not params['id'][0].isdecimal():
+                        raise ValueError('Choose a valid achievement.')
+                    self.json_response(200, chronicles_management.check_progress(int(params['id'][0])))
+                except ValueError as exc:
+                    self.json_response(400, {'error': str(exc)})
+                except LookupError as exc:
+                    self.json_response(404, {'error': str(exc)})
+                except (DatabaseError, OSError):
+                    self.json_response(503, {'error': 'Chronicles progress check is unavailable on this realm.'})
             elif path == '/api/chronicles/manage':
                 try:
                     data = chronicles_management.read_catalogue()

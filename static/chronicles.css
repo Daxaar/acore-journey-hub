@@ -79,6 +79,9 @@
 #event-filters .pvp-class-actions button{padding:.2rem .5rem;font-size:.82rem}
 #event-filters .pvp-class-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr));gap:.35rem .75rem}
 
+#management-book{margin-top:.75rem}
+#management-book .manage-pane-title{font-size:1.35rem;margin:0 0 .55rem;padding:0 .2rem}
+#management-catalogue .chronicle-book-catalogue:first-child .order-heading{margin-top:0}
 #management-catalogue .order-heading h3{margin:0;font-size:1.15rem;color:var(--chron-gold)}
 #management-catalogue .order-heading{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:1.2rem 0 .55rem}
 #management-catalogue .order-heading h3{margin-right:auto}
@@ -91,8 +94,11 @@
  #management-catalogue .achievement-main{grid-template-columns:36px minmax(0,1fr) auto}
  #management-catalogue .order-actions{grid-column:2/-1;grid-row:2}
 }
-#management-catalogue button{font:inherit;border:1px solid var(--chron-line);background:var(--panel,#242720);color:inherit;border-radius:4px;padding:.35rem .55rem;cursor:pointer}
-#management-catalogue button:hover:not(:disabled){border-color:var(--chron-gold)}
+#management-book #management-catalogue button{font:inherit;border:1px solid var(--chron-line);background:var(--panel,#242720);color:inherit;border-radius:4px;padding:.35rem .55rem;cursor:pointer}
+#management-book #management-catalogue button:hover:not(:disabled){border-color:var(--chron-gold)}
+#edit-progress-note{flex-basis:100%;margin:0;padding:.55rem .75rem;border:1px solid var(--chron-line);border-radius:5px;font-size:.9rem;line-height:1.4}
+#edit-progress-note.progress-locked{border-color:var(--chron-gold);background:#bd9e5818;color:var(--chron-gold)}
+#edit-progress-note.progress-open{border-color:#85a87c66;background:#85a87c12}
 
 .order-drag-handle {
   cursor: grab;

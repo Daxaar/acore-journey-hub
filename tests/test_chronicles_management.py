@@ -180,3 +180,78 @@ class ChronicleManagementTests(unittest.TestCase):
         big_reorder = management.validated(dict(action='reorder', category='pvp', before=big, after=list(reversed(big))))
         self.assertEqual(big_reorder['kind'], 'pvp')
 
+    def test_full_edit_validates_criteria_and_keeps_display_edit_compatible(self):
+        full = dict(action='edit', definition_id=120, expected_revision=1,
+                    title='Dry Clean Only', objective='Kill 1 cloth wearer.', icon='INV_Misc_Book_09',
+                    minutes=0, display_order=12000, kind='pvp_kill', target=0, goal=1, points=15,
+                    event_filter='0,0,0,0,0,0,0,0,400')
+        item = management.validated(full)
+        self.assertEqual(item['kind'], 'pvp_kill')
+        self.assertEqual(item['goal'], 1)
+        self.assertEqual(item['points'], 15)
+        self.assertEqual(item['expected_revision'], 1)
+        self.assertEqual(item['event_filter'], '0,0,0,0,0,0,0,0,400')
+        # Switching criterion type in-place (e.g. pvp_kill -> hunt_distinct)
+        switched = management.validated({**full, 'kind': 'hunt_distinct', 'goal': 2,
+                                         'event_filter': '12,7,0,0,448,330'})
+        self.assertEqual(switched['kind'], 'hunt_distinct')
+        self.assertEqual(switched['event_filter'], '12,7,0,0,330,448')
+        # Legacy built-in visit / boss / catch_filter fish_filtered allowed without event_filter
+        legacy_visit = management.validated({**full, 'kind': 'visit', 'target': 0, 'goal': 3, 'event_filter': ''})
+        self.assertEqual(legacy_visit['kind'], 'visit')
+        self.assertNotIn('event_filter', legacy_visit)
+        legacy_fish = management.validated({**full, 'kind': 'fish_filtered', 'target': 0, 'goal': 5, 'event_filter': ''})
+        self.assertEqual(legacy_fish['kind'], 'fish_filtered')
+        self.assertNotIn('event_filter', legacy_fish)
+        # Invalid full edit inputs are rejected
+        for bad in (
+            dict(expected_revision=0),
+            dict(expected_revision=65535),
+            dict(kind='pvp_kill', goal=4, event_filter='0,0,0,64,0,0,0,0,400'),
+            dict(kind='visit', event_filter='12,0,0,0'),
+            dict(kind='unknown_kind'),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                management.validated({**full, **bad})
+
+    @patch.dict('os.environ', {'CHRONICLES_REALM': '2'})
+    def test_check_progress_returns_live_status_and_validates_id(self):
+        def fake_reader(sql):
+            self.assertIn('WHERE d.id=120 LIMIT 1', sql)
+            self.assertIn('azeroth_chronicles.award', sql)
+            self.assertIn('azeroth_chronicles.pvp_discovery', sql)
+            return [
+                dict(row='realm', id=2),
+                dict(row='progress', id=120, revision=2, has_progress=0, has_catch_filter=0),
+            ]
+        res = management.check_progress(120, reader=fake_reader)
+        self.assertEqual(res, dict(realm=2, definition_id=120, revision=2, has_progress=False, has_catch_filter=False))
+        with self.assertRaises(ValueError):
+            management.check_progress(0, reader=fake_reader)
+        with self.assertRaises(LookupError):
+            management.check_progress(999, reader=lambda sql: [dict(row='realm', id=2)])
+
+    def test_sync_plans_full_edit_only_when_target_has_no_progress(self):
+        import chronicles_sync
+        base_a2 = dict(id=121, revision=2, title='Scrap Metal Merchant', objective='Kill 5 plate wearers.',
+                       kind='pvp_kill', target=0, goal=5, points=15, icon='INV_Misc_Book_09', minutes=0,
+                       display_order=0, event_filter='0,0,0,0,0,0,0,0,35', retired=False, has_progress=0)
+        base_a3_free = {**base_a2, 'revision': 1, 'goal': 1, 'points': 10,
+                        'event_filter': '0,0,0,64,0,0,0,0,35', 'has_progress': 0}
+        changes = chronicles_sync.plan({'definitions': [base_a2], 'requests': []}, {'definitions': [base_a3_free]})
+        self.assertEqual(len(changes), 1)
+        self.assertFalse(changes[0]['error'])
+        self.assertEqual(len(changes[0]['actions']), 1)
+        act = changes[0]['actions'][0]
+        self.assertEqual(act['action'], 'edit')
+        self.assertEqual(act['expected_revision'], 1)
+        self.assertEqual(act['goal'], 5)
+        self.assertEqual(act['points'], 15)
+        self.assertEqual(act['event_filter'], '0,0,0,0,0,0,0,0,35')
+        # When A3 has progress on that ID, sync must block criterion/point changes
+        base_a3_busy = {**base_a3_free, 'has_progress': 1}
+        blocked = chronicles_sync.plan({'definitions': [base_a2], 'requests': []}, {'definitions': [base_a3_busy]})
+        self.assertIn('character progress', blocked[0]['error'])
+
+
+

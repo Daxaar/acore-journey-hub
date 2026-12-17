@@ -190,6 +190,50 @@ def event_selector(payload, kind, goal):
     return encoded + (';' + ','.join(map(str, level_filters)) if any(level_filters) else '')
 
 
+PROGRESS_EXISTS_SQL = (
+    "(EXISTS(SELECT 1 FROM azeroth_chronicles.award a WHERE a.id=d.id)"
+    " OR EXISTS(SELECT 1 FROM azeroth_chronicles.progress p WHERE p.id=d.id AND p.amount>0)"
+    " OR EXISTS(SELECT 1 FROM azeroth_chronicles.visit v WHERE v.id=d.id)"
+    " OR EXISTS(SELECT 1 FROM azeroth_chronicles.hunt_discovery hd WHERE hd.id=d.id)"
+    " OR EXISTS(SELECT 1 FROM azeroth_chronicles.pvp_discovery pd WHERE pd.id=d.id)"
+    " OR EXISTS(SELECT 1 FROM azeroth_chronicles.pvp_target_count pt WHERE pt.id=d.id AND pt.amount>0)"
+    " OR (d.kind='fish_total' AND EXISTS(SELECT 1 FROM azeroth_chronicles.fish_total ft WHERE ft.amount>0))"
+    " OR (d.kind='fish_zones' AND EXISTS(SELECT 1 FROM azeroth_chronicles.fish_discovery fd WHERE fd.dimension='zone'))"
+    " OR (d.kind='fish_species' AND EXISTS(SELECT 1 FROM azeroth_chronicles.fish_discovery fd WHERE fd.dimension='species')))"
+)
+
+
+def validate_rule(payload, allow_legacy=False):
+    kind = payload.get('kind')
+    if allow_legacy and kind in ('visit', 'boss'):
+        if payload.get('event_filter'):
+            raise ValueError('Built-in criteria do not accept event filters.')
+        return dict(kind=kind, target=bounded(payload, 'target', 0, 4_294_967_295),
+                    goal=bounded(payload, 'goal', 1, 1_000_000),
+                    points=bounded(payload, 'points', 0, 250))
+    if not isinstance(kind, str) or kind not in TYPES:
+        raise ValueError('Choose a supported criterion.')
+    target = bounded(payload, 'target', 0, 1440*1440-1)
+    goal = bounded(payload, 'goal', 1, 1_000_000)
+    if TYPES[kind] is not None and target not in TYPES[kind]:
+        raise ValueError('Unknown target for this criterion.')
+    if kind == 'fish_window' and target//1440 == target%1440:
+        raise ValueError('Choose different start and end times.')
+    caps = {'fish_zones': 200, 'fish_species': 200, 'fish': 65535, 'fish_window': 65535,
+            'fish_junk': 65535, 'fish_filtered': 65535, 'hunt_distinct': 500}
+    cap = caps.get(kind, 1_000_000)
+    if kind == 'character_state':
+        cap = {1: 80, 5: 450}.get(target, cap)
+    if goal > cap:
+        raise ValueError(f'Goal must be at most {cap} for this criterion.')
+    rule = dict(kind=kind, target=target, goal=goal, points=bounded(payload, 'points', 0, 250))
+    if kind in FILTERED_EVENTS:
+        if allow_legacy and kind == 'fish_filtered' and payload.get('event_filter') in (None, ''):
+            return rule
+        rule['event_filter'] = event_selector(payload, kind, goal)
+    return rule
+
+
 def validated(payload):
     action = payload.get('action')
     if action == 'reorder':
@@ -204,6 +248,9 @@ def validated(payload):
             item['display_order'] = bounded(payload, 'display_order', 0, 10_000_000)
         if not re.fullmatch('[A-Za-z0-9_]+', item['icon']):
             raise ValueError('Use an in-game icon texture name.')
+    if action == 'edit' and 'expected_revision' in payload:
+        item['expected_revision'] = bounded(payload, 'expected_revision', 1, 65534)
+        item.update(validate_rule(payload, allow_legacy=True))
     if action == 'duplicate':
         item.update(goal=bounded(payload, 'goal', 1, 1_000_000),
                     points=bounded(payload, 'points', 0, 250),
@@ -214,25 +261,7 @@ def validated(payload):
         if payload.get('objective') not in (None, ''):
             item['objective'] = display_text(payload, 'objective', 220)
     if action == 'create':
-        kind = payload.get('kind')
-        if not isinstance(kind, str) or kind not in TYPES:
-            raise ValueError('Choose a supported criterion.')
-        target = bounded(payload, 'target', 0, 1440*1440-1)
-        goal = bounded(payload, 'goal', 1, 1_000_000)
-        if TYPES[kind] is not None and target not in TYPES[kind]:
-            raise ValueError('Unknown target for this criterion.')
-        if kind == 'fish_window' and target//1440 == target%1440:
-            raise ValueError('Choose different start and end times.')
-        caps = {'fish_zones': 200, 'fish_species': 200, 'fish': 65535, 'fish_window': 65535,
-                'fish_junk': 65535, 'fish_filtered': 65535, 'hunt_distinct': 500}
-        cap = caps.get(kind, 1_000_000)
-        if kind == 'character_state':
-            cap = {1: 80, 5: 450}.get(target, cap)
-        if goal > cap:
-            raise ValueError(f'Goal must be at most {cap} for this criterion.')
-        item.update(kind=kind, target=target, goal=goal, points=bounded(payload, 'points', 0, 250))
-        if kind in FILTERED_EVENTS:
-            item['event_filter'] = event_selector(payload, kind, goal)
+        item.update(validate_rule(payload, allow_legacy=False))
     return item
 
 
@@ -244,7 +273,9 @@ def read_catalogue(reader=read_inventory_sql):
 SELECT JSON_OBJECT('row','realm','id',realm) FROM azeroth_chronicles.installation WHERE singleton=1 AND realm={realm};
 SELECT JSON_OBJECT('row','definition','id',d.id,'revision',d.revision,'title',d.title,'objective',d.objective,'kind',d.kind,
  'target',d.target,'goal',d.goal,'points',d.points,'icon',d.icon,'minutes',d.minutes,
- 'display_order',d.display_order,'event_filter',COALESCE(f.selector,''),'retired',r.definition_id IS NOT NULL,'archived',COALESCE(r.show_archive,0))
+ 'display_order',d.display_order,'event_filter',COALESCE(f.selector,''),'retired',r.definition_id IS NOT NULL,'archived',COALESCE(r.show_archive,0),
+ 'has_progress',{PROGRESS_EXISTS_SQL},
+ 'has_catch_filter',EXISTS(SELECT 1 FROM azeroth_chronicles.catch_filter cf WHERE cf.definition_id=d.id))
 FROM azeroth_chronicles.definition d LEFT JOIN azeroth_chronicles.event_filter f ON f.definition_id=d.id
 LEFT JOIN azeroth_chronicles.catalogue_retired r ON r.definition_id=d.id
 ORDER BY d.id;
@@ -258,6 +289,28 @@ COMMIT;""")
             'requests': [r for r in rows if r.get('row') == 'request'],
             'canPublish': bool((os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER') or
                                 os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DEFAULTS')))}
+
+
+def check_progress(definition_id, reader=read_inventory_sql):
+    if type(definition_id) is not int or not 1 <= definition_id <= 65535:
+        raise ValueError('Choose a valid achievement.')
+    realm = realm_id()
+    if not realm:
+        raise DatabaseError('Chronicles is not configured for this realm.')
+    rows = reader(PREFIX + f"""
+SELECT JSON_OBJECT('row','realm','id',realm) FROM azeroth_chronicles.installation WHERE singleton=1 AND realm={realm};
+SELECT JSON_OBJECT('row','progress','id',d.id,'revision',d.revision,
+ 'has_progress',{PROGRESS_EXISTS_SQL},
+ 'has_catch_filter',EXISTS(SELECT 1 FROM azeroth_chronicles.catch_filter cf WHERE cf.definition_id=d.id))
+FROM azeroth_chronicles.definition d WHERE d.id={definition_id} LIMIT 1;
+COMMIT;""")
+    if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):
+        raise DatabaseError('Chronicles editor realm mismatch.')
+    row = next((r for r in rows if r.get('row') == 'progress'), None)
+    if not row:
+        raise LookupError('Achievement not found.')
+    return {'realm': realm, 'definition_id': row['id'], 'revision': row['revision'],
+            'has_progress': bool(row['has_progress']), 'has_catch_filter': bool(row['has_catch_filter'])}
 
 
 def sql_value(value):

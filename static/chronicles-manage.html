@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage achievements · Azeroth Chronicles</title><link rel="icon" href="/emblem.svg">
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=6">
-<script src="/appearance.js"></script><script src="/chronicles-manage.js?v=8" defer></script></head>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=7">
+<script src="/appearance.js"></script><script src="/chronicles-manage.js?v=9" defer></script></head>
 <body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
 <div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
 <nav class="page-nav" aria-label="Pages">
@@ -35,14 +35,20 @@
 <div class="mast"><h2 id="catalogue-heading">Achievement catalogue</h2>
 <button id="catalogue-create" type="button" class="gold-button">Create achievement</button></div>
 <p>Move achievements up or down within a category, then queue the order for the next worldserver startup.</p>
-<label class="mailbox-tools">Category<select id="catalogue-filter"><option value="">All categories</option></select></label>
+<div class="chronicle-book" id="management-book">
+<nav id="catalogue-categories" aria-label="Achievement categories"></nav>
+<section aria-labelledby="catalogue-pane-title" class="chronicle-list-pane">
+<h3 id="catalogue-pane-title" class="manage-pane-title">All categories</h3>
 <div id="management-catalogue"></div>
+</section>
+</div>
 </section>
 <h2>Achievement editor</h2>
 <a href="#catalogue-heading">Back to catalogue</a>
 <form id="definition-form" class="mailbox-tools">
 <label>Action<select id="action"><option value="create">Create</option><option value="edit">Edit achievement</option><option value="requirement">Change requirement</option><option value="duplicate">Duplicate as draft</option><option value="retire">Archive</option><option value="restore">Restore</option></select></label>
 <label id="pick-label" hidden>Achievement<select id="definition"></select></label>
+<p id="edit-progress-note" role="status" hidden></p>
 <span id="display-fields" class="mailbox-tools">
 <label>Title<input id="title" maxlength="60"></label><label>Description<input id="objective" maxlength="220"></label>
 <label>Icon<input id="icon" value="INV_Misc_Book_09" maxlength="60"></label><label>Minutes<input id="minutes" type="number" min="0" max="1440" value="0"></label>

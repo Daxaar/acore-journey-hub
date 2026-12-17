@@ -90,18 +90,41 @@ def plan(source, target):
                 if row.get('event_filter'):
                     actions[-1]['event_filter'] = row['event_filter']
         else:
-            if (any(row[key] != previous[key] for key in RULE)
-                    or row.get('event_filter', '') != previous.get('event_filter', '')):
-                error = 'A3 has a different criterion or point value for this ID.'
-            if previous['goal'] != row['goal']:
-                details.append(f"Requirement: {previous['goal']} → {row['goal']}")
-                actions.append(dict(action='requirement', definition_id=id_, goal=row['goal'],
-                                    expected_revision=previous['revision'], objective=row['objective']))
+            rule_changed = (any(row[key] != previous[key] for key in RULE)
+                            or row.get('event_filter', '') != previous.get('event_filter', ''))
             changed = [key for key in DISPLAY if row[key] != previous[key]]
-            if changed:
-                details.extend(f"{key.replace('_', ' ').capitalize()}: {previous[key]} → {row[key]}"
-                               for key in changed)
-                actions.append(dict(action='edit', definition_id=id_, **display))
+            if rule_changed:
+                if 'has_progress' in previous and not previous['has_progress']:
+                    if row['kind'] != previous['kind']:
+                        details.append(f"Criterion: {previous['kind']} → {row['kind']}")
+                    if row['target'] != previous['target']:
+                        details.append(f"Target: {previous['target']} → {row['target']}")
+                    if row['goal'] != previous['goal']:
+                        details.append(f"Requirement: {previous['goal']} → {row['goal']}")
+                    if row['points'] != previous['points']:
+                        details.append(f"Points: {previous['points']} → {row['points']}")
+                    if row.get('event_filter', '') != previous.get('event_filter', ''):
+                        details.append('Filters updated')
+                    details.extend(f"{key.replace('_', ' ').capitalize()}: {previous[key]} → {row[key]}"
+                                   for key in changed)
+                    full_action = dict(action='edit', definition_id=id_, expected_revision=previous['revision'],
+                                       goal=row['goal'], **display, **{key: row[key] for key in RULE})
+                    if row.get('event_filter'):
+                        full_action['event_filter'] = row['event_filter']
+                    actions.append(full_action)
+                elif previous.get('has_progress'):
+                    error = 'A3 has character progress for this ID, so its criterion or point value cannot be edited in place.'
+                else:
+                    error = 'A3 has a different criterion or point value for this ID.'
+            else:
+                if previous['goal'] != row['goal']:
+                    details.append(f"Requirement: {previous['goal']} → {row['goal']}")
+                    actions.append(dict(action='requirement', definition_id=id_, goal=row['goal'],
+                                        expected_revision=previous['revision'], objective=row['objective']))
+                if changed:
+                    details.extend(f"{key.replace('_', ' ').capitalize()}: {previous[key]} → {row[key]}"
+                                   for key in changed)
+                    actions.append(dict(action='edit', definition_id=id_, **display))
         if row['retired'] and not previous:
             actions.append(dict(action='retire', definition_id=id_))
         elif previous and bool(row['retired']) != bool(previous['retired']):

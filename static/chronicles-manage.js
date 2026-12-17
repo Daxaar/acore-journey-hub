@@ -24,6 +24,8 @@
   let pendingOrders=new Map();
   let submittingOrder=false;
   let dragged=null;
+  let selectedCategory='';
+  let progressCheckSeq=0, progressLoading=false;
   let token='', definitions=[], canPublish=false;
   const pvpEvents=new Set(['pvp_kill','pvp_duel','pvp_match','pvp_milestone','pvp_objective']);
   const correctionTypes = new Set([...Object.keys(types).filter(k=>k!=='pvp_milestone'),'fish_filtered']);
@@ -198,12 +200,130 @@
   }
   $('event-zone').onchange=()=>fields();
   function chosen(){return definitions.find(item=>String(item.id)===$('definition').value);}
+  function isLegacyRow(row){
+    return Boolean(row&&(!types[row.kind]||(row.kind==='fish_filtered'&&!row.event_filter&&row.has_catch_filter)));
+  }
+  function isFullEdit(){
+    const row=chosen();
+    return $('action').value==='edit'&&!!row&&!row.has_progress&&!progressLoading;
+  }
+  function populateTargets(kind){
+    $('target').replaceChildren(...(types[kind]?.[1]||[]).map(([id,label])=>new Option(label,id)));
+  }
+  function syncKindDropdown(row,fullEdit){
+    const picker=$('kind');
+    const existing=picker.querySelector('option[value="__legacy__"]');
+    if(existing)existing.remove();
+    if(fullEdit&&isLegacyRow(row)){
+      const label=row.kind==='fish_filtered'?'Current multi-filter fishing rule':'Current fixed criterion ('+row.kind+')';
+      picker.insertBefore(new Option(label,'__legacy__'),picker.firstChild);
+    }
+  }
+  function resetEventFilters(kind){
+    setZoneValue(0);
+    for(const id of ['creature-min-level','creature-max-level','creature-levels-above','player-max-level','creature-entries','fish-item',
+      'pvp-area','pvp-min-levels','pvp-window-sec','pvp-target-streak','pvp-min-hp','pvp-duel-maxdmg',
+      'pvp-match-hk','pvp-match-obj','pvp-match-bots','pvp-ms-hk','pvp-ms-wins','pvp-obj-item','pvp-obj-source','pvp-obj-entries'])
+      $(id).value='';
+    $('creature-type').value='0';
+    $('pvp-kill-mode').value='0';
+    $('pvp-duel-class').value='0';
+    $('pvp-match-type').value='0';
+    $('pvp-arena-size').value='0';
+    $('pvp-ms-mask').value='63';
+    $('pvp-obj-type').value='1';
+    for(const id of ['rare-creatures','pvp-flag-capital','pvp-flag-openworld','pvp-flag-ungrouped','pvp-flag-unassisted','pvp-flag-singlematch',
+      'pvp-flag-distinct-class','pvp-duel-mirror','pvp-duel-atlevel','pvp-duel-approx','pvp-duel-unarmed','pvp-duel-streak','pvp-duel-contested',
+      'pvp-match-win','pvp-match-zero-deaths','pvp-match-top-kb','pvp-match-rivalry','pvp-match-wsg','pvp-match-ab','pvp-match-av',
+      'pvp-ms-perbg','pvp-obj-flag1'])
+      $(id).checked=false;
+    setKillClassMask(0);
+    if(kind==='fish_window'){$('start').value='05:00';$('end').value='08:00';}
+  }
+  function syncMilestoneGoal(){
+    const action=$('action').value;
+    if(!(action==='create'||isFullEdit())||$('kind').value!=='pvp_milestone')return;
+    const hk=Number($('pvp-ms-hk').value)||0;
+    const wins=Number($('pvp-ms-wins').value)||0;
+    const mask=Number($('pvp-ms-mask').value)||0;
+    const perBg=$('pvp-ms-perbg').checked?1:0;
+    let bgCount=0;
+    for(let b=0;b<6;b++)if(mask&(1<<b))bgCount++;
+    const expected=(hk?1:0)+(perBg?bgCount*wins:(bgCount?wins:0));
+    if(expected>0)$('goal').value=expected;
+  }
+  function populateRuleFromRow(row){
+    syncKindDropdown(row,true);
+    if(isLegacyRow(row)){
+      $('kind').value='__legacy__';
+      $('goal').value=row.goal;
+      $('points').value=row.points;
+      return;
+    }
+    $('kind').value=row.kind;
+    populateTargets(row.kind);
+    if(types[row.kind]?.[1]?.length)$('target').value=String(row.target);
+    $('goal').value=row.goal;
+    $('points').value=row.points;
+    if(row.kind==='fish_window'){
+      $('start').value=clockTime(Math.floor(row.target/1440));
+      $('end').value=clockTime(row.target%1440);
+    }
+    if(filteredEvents.has(row.kind))fillFilter(row.event_filter,row.kind);
+  }
+  function updateProgressNote(row){
+    const note=$('edit-progress-note');
+    if($('action').value!=='edit'||!row){
+      note.hidden=true;
+      note.className='';
+      note.textContent='';
+      return;
+    }
+    note.hidden=false;
+    if(progressLoading){
+      note.className='';
+      note.textContent='Checking character progress…';
+    }else if(row.has_progress){
+      note.className='progress-locked';
+      note.textContent='Character progress exists for this achievement, so its requirements and criteria cannot be edited directly. You can still update its display details here, or use Duplicate as draft to create an updated copy and optionally archive this one.';
+    }else{
+      note.className='progress-open';
+      note.textContent='No character progress exists — all fields, criteria and points can be edited directly.';
+    }
+  }
+  async function refreshEditProgress(id,populatedFull){
+    const seq=++progressCheckSeq;
+    progressLoading=true;
+    fields();
+    correction();
+    try{
+      const live=await request('/api/chronicles/manage/progress?id='+encodeURIComponent(id));
+      if(seq!==progressCheckSeq||$('action').value!=='edit'||String(id)!==$('definition').value)return;
+      const row=definitions.find(item=>item.id===Number(id));
+      if(row){
+        row.has_progress=!!live.has_progress;
+        row.revision=live.revision;
+        row.has_catch_filter=!!live.has_catch_filter;
+      }
+      progressLoading=false;
+      if(row&&!row.has_progress&&!populatedFull)populateRuleFromRow(row);
+      else if(row&&row.has_progress)syncKindDropdown(row,false);
+      fields();
+      correction();
+    }catch(error){
+      if(seq!==progressCheckSeq)return;
+      progressLoading=false;
+      fields();
+      correction();
+      report(error.message);
+    }
+  }
   function correction(){
     const row=chosen(),action=$('action').value, changing=action==='requirement', copying=action==='duplicate';
     const supported=row&&correctionTypes.has(row.kind);
     const goal=Number($('correction-goal').value);
     $('correction-goal').disabled=copying&&!supported;
-    $('queue').disabled=!canPublish||((changing||copying)&&(!row||!Number.isInteger(goal)||goal<1||
+    $('queue').disabled=!canPublish||progressLoading||((changing||copying)&&(!row||!Number.isInteger(goal)||goal<1||
       (changing&&(!supported||goal===row.goal))));
     if(changing){
       const unit=row?.kind==='character_state'&&row.target===1?'Level ':'';
@@ -287,35 +407,69 @@
   }
   function fields(){
     const action=$('action').value;
+    const row=chosen();
+    const fullEdit=isFullEdit();
+    const selectedKind=$('kind').value;
+    const legacySelected=fullEdit&&selectedKind==='__legacy__';
     $('pick-label').hidden=action==='create';
     const showDisplay=['create','edit','duplicate'].includes(action);
     $('display-fields').hidden=$('display-order-label').hidden=$('display-order-note').hidden=!showDisplay;
     $('correction-label').hidden=$('correction-note').hidden=!['requirement','duplicate'].includes(action);
     $('correction-description-label').hidden=action!=='requirement';
-    $('points-label').hidden=action!=='create'&&action!=='duplicate';
-    $('rule-fields').hidden=action!=='create';
-    const createWindow=action==='create'&&$('kind').value==='fish_window';
-    const copyWindow=action==='duplicate'&&chosen()?.kind==='fish_window';
-    const filterKind=action==='create'?$('kind').value:action==='duplicate'&&chosen()?.event_filter?chosen().kind:'';
-    $('target-label').hidden=createWindow||filteredEvents.has(filterKind);
+    $('points-label').hidden=!(action==='create'||action==='duplicate'||fullEdit);
+    $('rule-fields').hidden=!(action==='create'||fullEdit);
+    $('goal').parentElement.hidden=legacySelected;
+    const editOrCreate=action==='create'||(fullEdit&&!legacySelected);
+    const createWindow=editOrCreate&&selectedKind==='fish_window';
+    const copyWindow=action==='duplicate'&&row?.kind==='fish_window';
+    const filterKind=editOrCreate?selectedKind:action==='duplicate'&&row?.event_filter?row.kind:'';
+    $('target-label').hidden=legacySelected||createWindow||filteredEvents.has(filterKind)||!(types[selectedKind]?.[1]?.length);
     filterFields(filterKind);
     $('time-window').hidden=!(createWindow||copyWindow);
+    updateProgressNote(row);
   }
   function options(){
     const kind=$('kind').value;
-    $('target').replaceChildren(...types[kind][1].map(([id,label])=>new Option(label,id)));
+    if(kind!=='__legacy__'){
+      populateTargets(kind);
+      const row=chosen();
+      if(isFullEdit()&&row&&kind===row.kind){
+        if(types[kind]?.[1]?.length)$('target').value=String(row.target);
+        $('goal').value=row.goal;
+        if(kind==='fish_window'){
+          $('start').value=clockTime(Math.floor(row.target/1440));
+          $('end').value=clockTime(row.target%1440);
+        }
+        if(filteredEvents.has(kind))fillFilter(row.event_filter,kind);
+      }else{
+        resetEventFilters(kind);
+        syncMilestoneGoal();
+      }
+    }
     fields();
+    correction();
   }
-  function fill(){
+  function fill(checkLive=false){
     const row=chosen(),action=$('action').value;
+    if(action!=='edit'){progressCheckSeq++;progressLoading=false;}
     const effectiveOrder=row&&(row.display_order||row.id*100);
     $('display-order').value=action==='edit'&&row?.display_order?row.display_order:'';
     $('display-order').placeholder=action==='edit'&&row?String(effectiveOrder):'Automatic';
     const orderHint='Lower numbers appear first in the addon. Leave blank for automatic order.';
     $('display-order-note').textContent=action==='duplicate'&&row?
       'Source achievement order '+effectiveOrder+'. '+orderHint:orderHint;
+    let populatedFull=false;
+    if(action!=='edit')syncKindDropdown(row,false);
     if((action==='edit'||action==='duplicate')&&row){
       for(const key of ['title','objective','icon','minutes'])$(key).value=row[key];
+      if(action==='edit'){
+        if(!row.has_progress){
+          populateRuleFromRow(row);
+          populatedFull=true;
+        }else{
+          syncKindDropdown(row,false);
+        }
+      }
       if(action==='duplicate'){
         $('title').value=row.title.length<=53?row.title+' (copy)':row.title;
         $('points').value=row.points;
@@ -333,6 +487,7 @@
     }
     fields();
     correction();
+    if(checkLive&&action==='edit'&&row)refreshEditProgress(row.id,populatedFull);
   }
   function categoryOf(achievement){
     if(achievement.retired)return achievement.archived?'archived':'withheld';
@@ -374,7 +529,8 @@
   function openEditor(id,action){
     $('action').value=action;
     $('definition').value=String(id);
-    fields();fill();
+    fill(action==='edit');
+    $('definition-form').scrollIntoView({behavior:'smooth',block:'nearest'});
     $('title').focus();
   }
   function move(category,base,id,index,offset){
@@ -448,12 +604,24 @@
     finally{submittingOrder=false;renderCatalogue();}
   }
   function renderCatalogue(){
+    const nav=$('catalogue-categories');
+    const available=Object.entries(categories).filter(([category])=>definitions.some(row=>categoryOf(row)===category));
+    if(selectedCategory&&!available.some(([category])=>category===selectedCategory))selectedCategory='';
+    nav.replaceChildren();
+    for(const [key,label] of [['','All'],...available]){
+      const count=key?definitions.filter(row=>categoryOf(row)===key).length:definitions.length;
+      const b=addNode(nav,'button',label);
+      b.type='button';
+      b.setAttribute('aria-pressed',String(key===selectedCategory));
+      addNode(b,'small',String(count));
+      b.onclick=()=>{selectedCategory=key;renderCatalogue();nav.querySelector('[aria-pressed="true"]')?.focus();};
+    }
+    $('catalogue-pane-title').textContent=selectedCategory?categories[selectedCategory]:'All categories';
     const list=$('management-catalogue');
     list.replaceChildren();
-    const selected=$('catalogue-filter').value;
     const lookup=new Map(definitions.map(row=>[row.id,row]));
-    for(const [category,label] of Object.entries(categories)){
-      if(selected&&selected!==category)continue;
+    for(const [category,label] of available){
+      if(selectedCategory&&selectedCategory!==category)continue;
       const base=catalogueOrder(category);
       if(!base.length)continue;
       const candidate=drafts.get(category);
@@ -464,12 +632,14 @@
       const rows=queued&&queued.length===base.length&&queued.every(id=>base.includes(id))?queued:(draft?.order||base);
       const reorderable=canPublish&&!pending&&!submittingOrder&&category!=='withheld';
       const group=addNode(list,'section',null,'chronicle-book-catalogue');
-      const heading=addNode(group,'div',null,'order-heading');
-      addNode(heading,'h3',label);
-      if(pending)addNode(heading,'small','Order queued');
-      if(draft){
-        actionButton(heading,'Reset','Reset '+label+' order',()=>{drafts.delete(category);renderCatalogue();},!reorderable);
-        actionButton(heading,'Queue order','Queue '+label+' order',()=>queueOrder(category,draft),!reorderable);
+      if(!selectedCategory||pending||draft){
+        const heading=addNode(group,'div',null,'order-heading');
+        if(!selectedCategory)addNode(heading,'h3',label);
+        if(pending)addNode(heading,'small','Order queued');
+        if(draft){
+          actionButton(heading,'Reset','Reset '+label+' order',()=>{drafts.delete(category);renderCatalogue();},!reorderable);
+          actionButton(heading,'Queue order','Queue '+label+' order',()=>queueOrder(category,draft),!reorderable);
+        }
       }
       const entries=addNode(group,'ol',null,'order-list');
       for(const [index,id] of rows.entries()){
@@ -510,11 +680,6 @@
       definitions=data.definitions;
       pendingOrders=new Map(data.requests.filter(item=>item.action==='reorder'&&item.status==='pending')
         .map(item=>[item.category,(item.ordering.split(':')[1]||'').split(',').map(Number)]));
-      const filter=$('catalogue-filter'),selectedCategory=filter.value;
-      filter.replaceChildren(new Option('All categories',''),...Object.entries(categories)
-        .filter(([category])=>definitions.some(row=>categoryOf(row)===category))
-        .map(([category,label])=>new Option(label,category)));
-      if([...filter.options].some(option=>option.value===selectedCategory))filter.value=selectedCategory;
 
       const selected=$('definition').value;
       $('definition').replaceChildren(...definitions.map(d=>new Option(d.title+(d.archived?' (archived)':d.retired?' (withheld)':''),d.id)));
@@ -574,6 +739,22 @@
         payload.minutes=Number($('minutes').value);
         payload.display_order=Number($('display-order').value);
       }
+      if(action==='edit'&&isFullEdit()){
+        const row=chosen();
+        payload.expected_revision=row.revision;
+        payload.points=Number($('points').value);
+        const selectedKind=$('kind').value;
+        if(selectedKind==='__legacy__'){
+          payload.kind=row.kind;
+          payload.target=row.target;
+          payload.goal=row.goal;
+        }else{
+          payload.kind=selectedKind;
+          payload.goal=Number($('goal').value);
+          payload.target=selectedKind==='fish_window'?windowTarget():Number($('target').value);
+          if(filteredEvents.has(selectedKind))payload.event_filter=selector(selectedKind);
+        }
+      }
       if(action==='requirement'){
         const row=chosen();
         if(!row||!correctionTypes.has(row.kind))throw Error('Choose an achievement with an editable threshold.');
@@ -622,20 +803,21 @@
   };
   for(const [kind,[label]] of Object.entries(types))$('kind').add(new Option(label,kind));
   $('kind').onchange=options;
-  $('action').onchange=()=>{fields();fill();};
-  $('definition').onchange=fill;
+  $('action').onchange=()=>fill($('action').value==='edit');
+  $('definition').onchange=()=>fill($('action').value==='edit');
   $('correction-goal').oninput=correction;
   $('manage-refresh').onclick=load;
-  $('catalogue-filter').onchange=renderCatalogue;
+  for(const id of ['pvp-ms-hk','pvp-ms-wins','pvp-ms-mask','pvp-ms-perbg'])$(id).addEventListener('input',syncMilestoneGoal);
+  $('pvp-ms-perbg').addEventListener('change',syncMilestoneGoal);
   $('pvp-class-any').onclick=()=>{setKillClassMask(0);$('pvp-flag-distinct-class').checked=false;};
   $('pvp-class-classic').onclick=()=>setKillClassMask(1503);
   $('pvp-class-all').onclick=()=>setKillClassMask(1535);
   $('catalogue-create').onclick=()=>{
     $('action').value='create';
     for(const key of ['title','objective','display-order'])$(key).value='';
-    setKillClassMask(0);
-    $('pvp-flag-distinct-class').checked=false;
-    fields();fill();
+    resetEventFilters($('kind').value);
+    fill(false);
+    $('definition-form').scrollIntoView({behavior:'smooth',block:'nearest'});
     $('title').focus();
   };
   options();
