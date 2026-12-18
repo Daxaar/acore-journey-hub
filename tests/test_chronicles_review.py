@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 import http.client
 import json
 import os
@@ -10,7 +11,7 @@ import chronicles_sync as sync
 import dashboard
 
 
-class AccessTests(unittest.TestCase):
+class HubServer(unittest.TestCase):
     def setUp(self):
         server = ThreadingHTTPServer(('127.0.0.1', 0), dashboard.handler(dashboard.SnapshotCache(), 0))
         self.server = server
@@ -27,6 +28,7 @@ class AccessTests(unittest.TestCase):
         finally:
             client.close()
 
+class AccessTests(HubServer):
     @patch.dict(os.environ, JOURNEY_HUB_CHRONICLES_TELEMETRY='0')
     @patch.object(sync, 'signing_key', return_value=b'x'*32)
     def test_recipient(self, key):
@@ -117,3 +119,28 @@ class SelectorTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         pvp_selector(dict(event_filter=encoded),kind,goal)
+
+
+class SyncIntegrationTests(HubServer):
+    # Both realms share this test process. Production has independent locks.
+    @patch.object(sync, "LOCK", nullcontext())
+    @patch.dict(os.environ, JOURNEY_HUB_CHRONICLES_REALM='3', JOURNEY_HUB_CHRONICLES_TELEMETRY='0')
+    @patch.object(sync, 'signing_key', return_value=b'z'*32)
+    def test_signed_review_and_send(self, key):
+        self.server.RequestHandlerClass = dashboard.handler(dashboard.SnapshotCache(), self.server.server_port)
+        url = f'http://127.0.0.1:{self.server.server_port}'
+        base = dict(revision=1,title='Fishing',objective='Catch five fish.',kind='fish',target=0,
+                    goal=5,points=10,icon='INV_Misc_Fish_02',minutes=0,display_order=0,retired=False,has_progress=0)
+        target = dict(realm=3,definitions=[dict(base,id=i) for i in [1,2]],requests=[],canPublish=True)
+        source = dict(realm=2,definitions=[dict(base,id=i,title='Pêche',goal=7) for i in [1,2]],requests=[])
+        with patch.object(sync,'destination',return_value=url), patch.object(sync,'submit',return_value={'queued':4}) as write, \
+                patch('chronicles_management.read_catalogue',side_effect=lambda:target.copy()), \
+                patch.object(sync,'read_catalogue',side_effect=[source,source,target]):
+            review = sync.outgoing()
+            self.assertTrue(all('Check ID' in x['details'][0] for x in review['changes']))
+            result = sync.outgoing(dict(ids=[1,2],review=review['review'],target=review['target']))
+            self.assertEqual(result['queued'],4)
+            actions = write.call_args.args[0]
+            self.assertEqual(len(actions),4)
+            size = review['emptyBytes']+sum(x['actionBytes'] for x in review['changes'])+2
+            self.assertEqual(size,len(sync.encode_batch(dict(target=review['target'],actions=actions))))

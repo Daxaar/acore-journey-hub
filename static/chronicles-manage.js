@@ -105,10 +105,8 @@
       const row=definitions.find(item=>item.id===Number(id));
       if(!row||live.definition_id!==row.id||live.revision!==row.revision)
         throw Error('This achievement changed. Refresh the catalogue before editing it.');
-      if(row){
-        row.has_progress=!!live.has_progress;
-        row.has_catch_filter=!!live.has_catch_filter;
-      }
+      row.has_progress=!!live.has_progress;
+      row.has_catch_filter=!!live.has_catch_filter;
       progressLoading=false;
       if(row&&!row.has_progress&&!populatedFull)populateRuleFromRow(row);
       else if(row&&row.has_progress)syncKindDropdown(row,false);
@@ -171,7 +169,19 @@
     $('manage-content').prepend(section);
     let snapshot;
     const selected=()=>Array.from(list.querySelectorAll('input:checked'),box=>Number(box.value));
-    list.addEventListener('change',()=>{send.disabled=!selected().length;});
+    function checkSelection(){
+      const ids=new Set(selected());
+      const rows=snapshot.changes.filter(change=>ids.has(change.id));
+      const count=rows.reduce((n,row)=>n+row.actions.length,0);
+      // The A2 encoder separates adjacent actions with a comma and space.
+      const bytes=rows.reduce((n,row)=>n+row.actionBytes,snapshot.emptyBytes)+2*Math.max(0,rows.length-1);
+      const over=bytes>snapshot.maxBytes||count>128;
+      message.textContent=(over?'Select fewer changes. ':'')+
+        bytes+' / '+snapshot.maxBytes+' bytes, '+count+' / 128 requests.';
+      send.disabled=review.disabled||!count||over;
+      return !send.disabled;
+    }
+    list.addEventListener('change',checkSelection);
     async function refresh(){
       review.disabled=true;
       send.hidden=true;
@@ -200,6 +210,7 @@
     }
     review.addEventListener('click',refresh);
     send.addEventListener('click',async()=>{
+      if(!checkSelection())return;
       send.disabled=review.disabled=true;
       try {
         await request('/api/chronicles/sync',{ids:selected(),review:snapshot.review,target:snapshot.target});

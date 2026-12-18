@@ -128,6 +128,8 @@ def plan(source, target):
                 if row.get('event_filter'):
                     actions[-1]['event_filter'] = row['event_filter']
         else:
+            if row['title'] != previous['title']:
+                details.append(f"Check ID {id_} matches the same achievement on both realms")
             rule_changed = (any(row[key] != previous[key] for key in RULE)
                             or row.get('event_filter', '') != previous.get('event_filter', ''))
             changed = [key for key in DISPLAY if row[key] != previous[key]]
@@ -187,8 +189,13 @@ def review(url):
         raise DatabaseError('A3 catalogue sync is unavailable.')
     changes = plan(source, target)
     pending = any(item['status'] == 'pending' for item in target['requests'])
-    return {'changes': changes, 'pending': pending, 'target': catalogue_version(target),
-            'review': fingerprint(changes)}
+    target_version = catalogue_version(target)
+    # Match the JSON encoder used by remote(), including escaped non-ASCII text.
+    for change in changes:
+        change['actionBytes'] = len(json.dumps(change['actions']).encode()) - 2
+    return {'changes': changes, 'pending': pending, 'target': target_version,
+            'review': fingerprint(changes), 'maxBytes': MAX_SYNC_BYTES,
+            'emptyBytes': len(json.dumps(dict(target=target_version, actions=[])).encode())}
 
 
 def outgoing(payload=None):
