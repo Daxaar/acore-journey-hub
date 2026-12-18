@@ -55,3 +55,4 @@ bot-monitor/
 # Private LAN administration credentials (never publish)
 .guild-tax-admin.json
 guild-tax-admin.key
+/chronicles-sync.key

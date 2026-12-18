@@ -1,5 +1,6 @@
 """Review A2 catalogue differences and queue validated changes on A3."""
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,33 @@ PATH = '/api/chronicles/sync'
 DISPLAY = ('title', 'objective', 'icon', 'minutes', 'display_order')
 RULE = ('kind', 'target', 'points')
 LOCK = Lock()
+
+
+KEY_FILE = Path(__file__).with_name('chronicles-sync.key')
+
+
+def signing_key():
+    try:
+        key = KEY_FILE.read_bytes().strip()
+    except OSError:
+        return None
+    return key if len(key) >= 32 else None
+
+
+def key_ready():
+    return signing_key() is not None
+
+
+def signature(payload):
+    key = signing_key()
+    if not key:
+        raise ValueError('Chronicles sync signing key is unavailable.')
+    return hmac.new(key, fingerprint(payload).encode('ascii'), 'sha256').hexdigest()
+
+
+def authentic(payload, supplied):
+    return bool(supplied and supplied.isascii() and key_ready()
+                and hmac.compare_digest(signature(payload), supplied))
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -51,6 +79,7 @@ def remote(url, path, payload=None, token=None):
     data = None
     if payload is not None:
         data = json.dumps(payload).encode()
+        headers['X-Chronicles-Signature'] = signature(payload)
         headers.update({'X-Dashboard-Token': token, 'Content-Type': 'application/json'})
     try:
         with build_opener(NoRedirect()).open(Request(url+path, data, headers), timeout=8) as response:
@@ -145,7 +174,7 @@ def plan(source, target):
 def review(url):
     source = read_catalogue()
     target = remote(url, '/api/chronicles/manage')
-    if target.get('realm') != 3 or not target.get('canPublish'):
+    if target.get('realm') != 3 or not target.get('canReceiveSync'):
         raise DatabaseError('A3 catalogue sync is unavailable.')
     changes = plan(source, target)
     pending = any(item['status'] == 'pending' for item in target['requests'])

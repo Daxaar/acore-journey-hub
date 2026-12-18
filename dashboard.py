@@ -487,9 +487,18 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                         result = combat_dashboard.write(route, payload)
                     self.json_response(200, result)
                 elif path == chronicles_sync.PATH:
-                    handler = chronicles_sync.incoming if chronicles.realm_id() == 3 else chronicles_sync.outgoing
-                    self.json_response(200, handler(payload))
+                    if chronicle_realm == 3:
+                        signature = self.headers.get('X-Chronicles-Signature', '')
+                        if not chronicles_sync.authentic(payload, signature):
+                            self.json_response(403, {'error': 'Only A2 can sync achievements to A3.'})
+                            return
+                        self.json_response(200, chronicles_sync.incoming(payload))
+                    else:
+                        self.json_response(200, chronicles_sync.outgoing(payload))
                 elif path == '/api/chronicles/manage':
+                    if chronicle_realm != 2:
+                        self.json_response(403, {'error': 'Manage achievements on A2 and sync to A3.'})
+                        return
                     with chronicles_sync.LOCK:
                         writer = chronicles_management.cancel if payload.get('action') == 'cancel' else chronicles_management.submit
                         self.json_response(200, writer(payload))
@@ -869,6 +878,8 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
             elif path == '/api/chronicles/manage':
                 try:
                     data = chronicles_management.read_catalogue()
+                    data['canReceiveSync'] = chronicle_realm == 3 and data['canPublish'] and chronicles_sync.key_ready()
+                    data['canPublish'] = chronicle_realm == 2 and data['canPublish']
                     data['canSync'] = bool(chronicles_sync.destination())
                     self.json_response(200, data)
                 except (DatabaseError, OSError):
@@ -1093,7 +1104,20 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 self.send(200 if result['ok'] else 503, 'application/json; charset=utf-8', body)
             elif path in ASSETS:
                 filename, mime = ASSETS[path]
-                self.send(200, mime, (ROOT / 'static' / filename).read_bytes())
+                if path == '/chronicles/manage' and chronicle_realm != 2:
+                    self.send(403, 'text/plain; charset=utf-8', b'Manage achievements on A2 and sync to A3.')
+                    return
+                body = (ROOT / 'static' / filename).read_bytes()
+                if path == '/chronicles':
+                    if chronicle_realm == 3:
+                        label = (b'<small>A3 receives achievements from A2. To create or edit them, open '
+                                 b'<strong>Manage achievements</strong> on A2 and select <strong>Sync to A3</strong>.</small>')
+                    elif chronicle_realm == 2:
+                        label = b'<a href="/chronicles/manage">Manage achievements</a>'
+                    else:
+                        label = b''
+                    body = body.replace(b'<!-- catalogue-access -->', label)
+                self.send(200, mime, body)
             else:
                 self.send(404, 'text/plain', b'Not found')
 

@@ -13,3 +13,7 @@ The previous tracking endpoint and connection to the restricted tracking user ar
 In **Manage achievements**, choose **Create achievement** and select **Fish caught in a time window**, or choose **Duplicate** beside a timed achievement such as **Fish Before Breakfast**. A duplicate starts with the source's title, description, goal, points and times. Rename it, update its description and change the times as needed. For **Fish after Dinner**, set the start to 19:00 and end to 22:00. Queue the change for the next worldserver startup.
 
 The window uses server time. It includes the start and excludes the end. An end earlier than the start wraps past midnight. Start and end must differ. A copy with a different window is queued as a new achievement. Existing achievements keep their original windows, progress and awards. **Change requirement** adjusts the threshold on an existing achievement.
+
+## Catalogue ownership
+
+Manage achievements on A2. A3 accepts changes only through A2 sync. Both Hub installations require the same private, randomly generated 32-byte or longer signing key (hex text) in chronicles-sync.key beside chronicles_sync.py, readable only by the Hub account. Keep it outside source control and release packages. Rotate both copies together. A3 rejects unsigned batches even when the caller has a valid dashboard session. Retain the A3 catalogue writer for incoming batches. Keep the existing A2 destination and A3 progress and revision checks.
