@@ -76,3 +76,31 @@ class SyncSizeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Select fewer'):
                 sync.outgoing(dict(ids=[1], review='r', target='t'))
         remote.assert_not_called()
+
+
+class OpponentTests(unittest.TestCase):
+    def test_per_achievement(self):
+        import sqlite3
+        import chronicles
+        sql = next(q for q in chronicles.snapshot_sql('Pin',2).split(';') if "'pvp_target'" in q)
+        db = sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.create_function('CONCAT',2,lambda a,b:a+str(b))
+        db.executescript("""
+            ATTACH ':memory:' AS acore_characters;
+            ATTACH ':memory:' AS azeroth_chronicles;
+            CREATE TABLE acore_characters.characters(guid,name,deleteDate);
+            INSERT INTO acore_characters.characters VALUES (1,'Pin',NULL),(51,'Rival',NULL);
+            CREATE TABLE azeroth_chronicles.pvp_target_count(guid,id,target_guid,amount);
+        """)
+        db.executemany('INSERT INTO azeroth_chronicles.pvp_target_count VALUES (?,?,?,?)',
+                       [(1,1,i,i//2) for i in range(50,0,-1)]+[(1,2,51,3),(2,2,52,10)])
+        targets = {1:[],2:[]}
+        for (result,) in db.execute(sql):
+            row = json.loads(result)
+            targets[row['id']].append(row)
+        self.assertEqual([r['target_guid'] for r in targets[1]], [50,48,49,46,47])
+        for id_, first in [(1,'Opponent #50'),(2,'Rival')]:
+            rule = dict(id=id_,rule_kind='pvp_kill',goal=30,event_filter='4,0,0,0,0,0,0,0')
+            items = chronicles.pvp_criteria(rule,{}, {},0,targets)
+            self.assertEqual(items[0]['label'],first)

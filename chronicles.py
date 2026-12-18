@@ -96,9 +96,13 @@ SELECT JSON_OBJECT('kind','pvp_hk','amount',hk.amount)
 FROM acore_characters.characters c JOIN azeroth_chronicles.pvp_hk_total hk ON hk.guid=c.guid
 WHERE c.name='{name}' AND c.deleteDate IS NULL LIMIT 1;
 SELECT JSON_OBJECT('kind','pvp_target','id',tc.id,'target_guid',tc.target_guid,'amount',tc.amount,'name',COALESCE(t.name,CONCAT('Opponent #',tc.target_guid)))
-FROM acore_characters.characters c JOIN azeroth_chronicles.pvp_target_count tc ON tc.guid=c.guid
-LEFT JOIN acore_characters.characters t ON t.guid=tc.target_guid
-WHERE c.name='{name}' AND c.deleteDate IS NULL ORDER BY tc.id,tc.amount DESC,tc.target_guid ASC LIMIT 50;
+FROM (
+ SELECT counts.id,counts.target_guid,counts.amount,
+        ROW_NUMBER() OVER (PARTITION BY counts.id ORDER BY counts.amount DESC,counts.target_guid) AS opponent_rank
+ FROM acore_characters.characters c JOIN azeroth_chronicles.pvp_target_count counts ON counts.guid=c.guid
+ WHERE c.name='{name}' AND c.deleteDate IS NULL
+) tc LEFT JOIN acore_characters.characters t ON t.guid=tc.target_guid
+WHERE tc.opponent_rank<=5 ORDER BY tc.id,tc.opponent_rank;
 SELECT JSON_OBJECT('kind','coverage','first',first_utc,'last',last_utc,'dropped',dropped)
 FROM azeroth_chronicles.coverage_gap ORDER BY boot DESC,seq DESC LIMIT 10;
 COMMIT;"""
