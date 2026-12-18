@@ -193,8 +193,8 @@
         if(snapshot.orderCount)orderNote.textContent='Sync will automatically apply A2 ordering to '+
           snapshot.orderCount+' existing achievement'+(snapshot.orderCount===1?'':'s')+
           ' on A3 at its next worldserver startup. No selection is needed for ordering.';
-        if(snapshot.queuedOrders)orderNote.textContent+=' The review includes the order queued on A2, which still needs an A2 startup.';
-        if(snapshot.waitingForA2)orderNote.textContent+=' Other pending A2 changes can sync after A2 applies them at startup.';
+        if(snapshot.queuedOrders)orderNote.textContent+=' The review includes the order queued on A2, which still needs applying on A2.';
+        if(snapshot.waitingForA2)orderNote.textContent+=' Other pending A2 changes can sync after A2 applies them.';
         message.textContent=snapshot.pending?'A3 has changes queued for its next worldserver startup.':
           snapshot.changes.length?'Choose the catalogue changes to queue on A3.':'No further changes to sync.';
         for(const change of snapshot.changes){
@@ -460,7 +460,7 @@
       drafts.delete(category);
       pendingOrders.set(category,draft.order);
       await load();
-      report(categories[category]+' order queued for the next worldserver startup.');
+      report(categories[category]+' order queued. Select Apply changes now to publish on A2.');
     }catch(error){report(error.message);}
     finally{submittingOrder=false;renderCatalogue();}
   }
@@ -535,10 +535,34 @@
       }
     }
   }
+  let applying=false;
+  function showPublication(data){
+    const button=$('apply-live'),status=$('apply-state');
+    const pending=data.requests.filter(row=>row.status==='pending').map(row=>row.id);
+    button.disabled=applying||!data.canPublish||!data.live||data.live.state==='running'||!pending.length;
+    status.textContent=!data.live?'Live apply unavailable. Queued changes will apply at startup.':
+      data.live.state==='running'?'Applying changes on A2...':
+      pending.length?pending.length+' queued on A2. Review Recent changes before applying.':'No queued changes on A2.';
+    button.onclick=async()=>{
+      if(button.disabled||applying)return;
+      applying=true;
+      button.disabled=true;
+      status.textContent='Applying changes on A2...';
+      let message;
+      try{
+        const result=await request('/api/chronicles/manage',{action:'apply',pending});
+        message=result.applied+' applied on A2.'+(result.rejected?' '+result.rejected+' rejected. See Recent changes.':'');
+      }catch(error){message=error.message;}
+      finally{applying=false;}
+      await load();
+      status.textContent=message;
+    };
+  }
   async function load(){
     try{
       const data=await request('/api/chronicles/manage');
       definitions=data.definitions;
+      showPublication(data);
       pendingOrders=new Map(data.requests.filter(item=>item.action==='reorder'&&item.status==='pending')
         .map(item=>[item.category,(item.ordering.split(':')[1]||'').split(',').map(Number)]));
 
@@ -660,7 +684,7 @@
       }
       await request('/api/chronicles/manage',payload);
       await load();
-      report('Change queued for the next worldserver startup.');
+      report('Change queued. Select Apply changes now to publish on A2.');
     }catch(error){correction();report(error.message);}
   };
   for(const [kind,[label]] of Object.entries(types))$('kind').add(new Option(label,kind));

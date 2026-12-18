@@ -1,4 +1,4 @@
-"""Validated Chronicle catalogue requests. Only worldserver startup publishes them."""
+"""Validated Chronicle catalogue requests. Only the realm worldserver publishes them."""
 import os
 from pathlib import Path
 import re
@@ -388,3 +388,56 @@ def write(sql, expected_count, run, error=None):
     if result.returncode or result.stdout.strip() != str(expected_count):
         raise DatabaseError(error or 'Chronicles catalogue request could not be queued. Check the realm and pending list.')
     return {'ok': True}
+
+
+def live_status(folder):
+    """Only advertise a fresh response from the opt-in A2 worldserver."""
+    import time
+    try:
+        path = folder / 'status'
+        if abs(time.time() - path.stat().st_mtime) > 15:
+            return None
+        boot, ticket, state, applied, rejected = path.read_text().split()
+        if state not in ('ready', 'running', 'applied', 'failed'):
+            return None
+        return dict(boot=int(boot), ticket=int(ticket), state=state,
+                    applied=int(applied), rejected=int(rejected))
+    except (OSError, ValueError):
+        return None
+
+
+def apply_live(payload, folder):
+    """Called under the same lock as submit, cancel and sync."""
+    import secrets
+    import tempfile
+    import time
+    if realm_id() != 2:
+        raise ValueError('Live publication is only available on A2.')
+    status = live_status(folder)
+    if not status or status['state'] == 'running':
+        raise ValueError('A2 is unavailable or busy. Refresh and retry.')
+    data = read_catalogue()
+    pending = [row['id'] for row in data['requests'] if row['status'] == 'pending']
+    if (not data['canPublish'] or set(payload) != {'action', 'pending'} or
+            payload['action'] != 'apply' or pending != payload['pending'] or len(pending) > 256):
+        raise ValueError('The queue changed or is unavailable. Refresh before applying.')
+    ticket = secrets.randbits(52) + 1
+    request = folder / 'request'
+    with tempfile.NamedTemporaryFile(mode='w', dir=folder) as temp:
+        temp.write(f"{status['boot']} {ticket} {int(time.time())+20} {max(pending, default=0)} {len(pending)}\n")
+        temp.flush()
+        try:
+            os.link(temp.name, request)
+        except FileExistsError:
+            raise ValueError('A2 already has a publication request. Refresh shortly.') from None
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        time.sleep(0.2)
+        receipt = live_status(folder)
+        if not receipt or receipt['boot'] != status['boot'] or receipt['ticket'] != ticket:
+            continue
+        if receipt['state'] == 'failed':
+            raise ValueError('A2 could not confirm the new catalogue. Refresh and check Recent changes.')
+        if receipt['state'] == 'applied':
+            return receipt
+    raise ValueError('A2 has not confirmed publication yet. Refresh before retrying.')

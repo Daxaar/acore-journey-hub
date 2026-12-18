@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage achievements · Azeroth Chronicles</title><link rel="icon" href="/emblem.svg">
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=7">
-<script src="/appearance.js"></script><script src="/chronicles-criteria.js" defer></script><script src="/chronicles-manage.js?v=12" defer></script></head>
+<script src="/appearance.js"></script><script src="/chronicles-criteria.js" defer></script><script src="/chronicles-manage.js?v=13" defer></script></head>
 <body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
 <div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
 <nav class="page-nav" aria-label="Pages">
@@ -30,11 +30,13 @@
 <main class="chronicles"><a href="/chronicles">Azeroth Chronicles</a><h1>Manage achievements</h1>
 <p id="manage-status" role="status"></p>
 <div id="manage-content" hidden>
-<p>Catalogue changes take effect at the next worldserver startup. Archived achievements stay in history and appear in the addon's Archived category. They cannot be newly awarded. Requirement changes apply to future awards. Existing awards keep their earned dates, points and original rule revision.</p>
+<div class="mast"><button id="apply-live" type="button" class="gold-button" disabled>Apply changes now</button>
+<span id="apply-state" role="status"></span></div>
+<p>Queue your changes, then apply them on A2 while players stay online. Anything left queued applies at the next worldserver startup. Archived achievements stay in history and appear in the addon's Archived category. They cannot be newly awarded. Requirement changes apply to future awards. Existing awards keep their earned dates, points and original rule revision.</p>
 <section aria-labelledby="catalogue-heading">
 <div class="mast"><h2 id="catalogue-heading">Achievement catalogue</h2>
 <button id="catalogue-create" type="button" class="gold-button">Create achievement</button></div>
-<p>Move achievements up or down within a category, then queue the order for the next worldserver startup.</p>
+<p>Move achievements up or down within a category, then queue the order and apply it above.</p>
 <div class="chronicle-book" id="management-book">
 <nav id="catalogue-categories" aria-label="Achievement categories"></nav>
 <section aria-labelledby="catalogue-pane-title" class="chronicle-list-pane">

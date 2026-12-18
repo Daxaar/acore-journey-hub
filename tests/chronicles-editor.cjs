@@ -14,10 +14,15 @@ function field(id){
 const row={id:1,title:'Fishing',kind:'fish',goal:5,revision:1,points:10,target:0};
 let revision=2;
 const writes=[];
+let requests=[];
 async function fetch(path,options){
   if(options.method==='POST') writes.push(JSON.parse(options.body));
+  if(options.method==='POST'&&writes.at(-1).action==='apply'){
+    requests=[];
+    return {ok:true,json:async()=>({applied:1,rejected:0})};
+  }
   const data=path.endsWith('session')?{token:'test'}:path.includes('progress')?
-    {definition_id:1,revision,has_progress:false}:{definitions:[row],requests:[],canPublish:true};
+    {definition_id:1,revision,has_progress:false}:{definitions:[row],requests,canPublish:true,live:{state:"ready"}};
   return {ok:true,json:async()=>data};
 }
 const context=vm.createContext({document:{getElementById:field,createElement:element},
@@ -74,5 +79,14 @@ async function test(){
   await submit();
   assert.equal(writes[1].action,'create');
   assert.equal(writes[1].display_order,50);
+  assert.equal(field('apply-live').disabled,true);
+  requests=[{id:17,status:'pending',action:'create',title:'New fish'}];
+  await field('manage-refresh').onclick();
+  await tick();
+  assert.equal(field('apply-live').disabled,false);
+  await field('apply-live').onclick();
+  assert.deepEqual(writes[2],{action:'apply',pending:[17]});
+  assert.equal(field('apply-live').disabled,true);
+  assert.match(field('apply-state').textContent,/1 applied on A2/);
 }
 test().catch(error=>{console.error(error);process.exitCode=1;});

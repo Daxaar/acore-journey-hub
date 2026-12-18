@@ -366,6 +366,7 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
     auctions = AuctionProvider()
     transaction_monitoring = TransactionMonitoring()
     transaction_deletion = TransactionDeletion(transaction_monitoring.path)
+    live_folder = Path(transaction_monitoring.path).parent / 'chronicles-live'
     skills = SkillsProvider()
     item_tooltips = ItemTooltipProvider()
     mailboxes = MailboxProvider(icons=item_tooltips.icons)
@@ -503,6 +504,9 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                         self.json_response(403, {'error': 'Manage achievements on A2 and sync to A3.'})
                         return
                     with chronicles_sync.LOCK:
+                        if payload.get('action') == 'apply':
+                            self.json_response(200, chronicles_management.apply_live(payload, live_folder))
+                            return
                         writer = chronicles_management.cancel if payload.get('action') == 'cancel' else chronicles_management.submit
                         self.json_response(200, writer(payload))
                 elif path == '/api/guild-tax/rate':
@@ -886,6 +890,8 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                     data['canReceiveSync'] = chronicle_realm == 3 and data['canPublish'] and chronicles_sync.key_ready()
                     data['canPublish'] = chronicle_realm == 2 and data['canPublish']
                     data['canSync'] = bool(chronicles_sync.destination())
+                    if data['canPublish']:
+                        data['live'] = chronicles_management.live_status(live_folder)
                     self.json_response(200, data)
                 except (DatabaseError, OSError):
                     self.json_response(503, {'error': 'Chronicles catalogue management is unavailable on this realm.'})

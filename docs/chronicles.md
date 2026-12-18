@@ -14,12 +14,18 @@ In **Manage achievements**, choose **Create achievement** and select **Fish caug
 
 The window uses server time. It includes the start and excludes the end. An end earlier than the start wraps past midnight. Start and end must differ. A copy with a different window is queued as a new achievement. Existing achievements keep their original windows, progress and awards. **Change requirement** adjusts the threshold on an existing achievement.
 
+## Apply changes now on A2
+
+Queue edits or category order changes, review Recent changes, then choose **Apply changes now**. This publishes the pending batch on A2. Check individual results for rejected requests. A stale selection needs a refresh. If a timeout occurs, check the history before resubmitting. Pending requests still apply at startup. A3 uses its own startup queue.
+
+The matching A2 module uses a private chronicles-live folder beside the transaction monitoring file, mounted at /logs/chronicles-live in worldserver. The enabled marker opts in before startup. The Hub needs a fresh worldserver status and catalogue writer access. The module handles all definition changes.
+
 ## Catalogue ownership
 
 Manage achievements on A2. A3 accepts changes only through A2 sync. Both Hub installations require the same private, randomly generated 32-byte or longer signing key (hex text) in chronicles-sync.key beside chronicles_sync.py, readable only by the Hub account. Keep it outside source control and release packages. Rotate both copies together. A3 rejects unsigned batches even when the caller has a valid dashboard session. Retain the A3 catalogue writer for incoming batches. Keep the existing A2 destination and A3 progress and revision checks.
 
 The character board shows Player awards first. Within each group it follows the Manage category and display order, using ID times 100 for a zero position and ID to break ties. Assisted credit alone does not count as a Player award.
 
-When creating or duplicating an achievement, choose Place before to save its position with the new definition. A2 applies both at the next startup.
+When creating or duplicating an achievement, choose Place before to save its position with the new definition. A2 applies both together.
 
 Sync to A3 includes verified queued A2 reorders even before A2 restarts. Other pending changes, including new definitions, must first apply on A2. If earlier pending changes prevent verifying the order, apply the A2 queue and review again. All changed positions for existing achievements travel automatically, even with no boxes ticked. Select new achievements and other content separately. A3 applies queued requests on its next worldserver startup. Review again after startup to confirm the catalogues match.
