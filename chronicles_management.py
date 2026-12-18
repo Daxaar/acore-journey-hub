@@ -281,7 +281,11 @@ LEFT JOIN azeroth_chronicles.catalogue_retired r ON r.definition_id=d.id
 ORDER BY d.id;
 SELECT JSON_OBJECT('row','request','id',id,'definition_id',definition_id,'action',action,
  'title',title,'category',IF(action='reorder',kind,''),'ordering',IF(action='reorder',IF(status='pending',ordering,''),''),'status',status,'result',result,'previous_goal',previous_goal,'goal',goal,'when',submitted_utc)
-FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 64;
+FROM azeroth_chronicles.catalogue_request
+WHERE status='pending' OR id IN (SELECT id FROM (
+ SELECT id FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 64
+) recent)
+ORDER BY id DESC;
 COMMIT;""")
     if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):
         raise DatabaseError('Chronicles editor realm mismatch.')

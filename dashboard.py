@@ -864,6 +864,8 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                         self.json_response(404, {'error': 'Sync to A3 is disabled on this Hub.'})
                     else:
                         self.json_response(200, chronicles_sync.outgoing())
+                except ValueError as exc:
+                    self.json_response(409, {'error': str(exc)})
                 except (DatabaseError, OSError):
                     self.json_response(503, {'error': 'The A3 catalogue is unavailable.'})
             elif path == '/api/chronicles/manage/progress':

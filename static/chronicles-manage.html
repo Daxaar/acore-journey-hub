@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage achievements · Azeroth Chronicles</title><link rel="icon" href="/emblem.svg">
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=7">
-<script src="/appearance.js"></script><script src="/chronicles-criteria.js" defer></script><script src="/chronicles-manage.js?v=11" defer></script></head>
+<script src="/appearance.js"></script><script src="/chronicles-criteria.js" defer></script><script src="/chronicles-manage.js?v=12" defer></script></head>
 <body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
 <div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
 <nav class="page-nav" aria-label="Pages">
@@ -53,7 +53,8 @@
 <label>Title<input id="title" maxlength="60"></label><label>Description<input id="objective" maxlength="220"></label>
 <label>Icon<input id="icon" value="INV_Misc_Book_09" maxlength="60"></label><label>Minutes<input id="minutes" type="number" min="0" max="1440" value="0"></label>
 </span>
-<label id="display-order-label">Addon sort order<input id="display-order" type="number" min="0" max="10000000" step="1" placeholder="Automatic" aria-describedby="display-order-note"></label>
+<label id="place-label" hidden>Place before<select id="place-before"></select></label>
+<label id="display-order-label">Display order<input id="display-order" type="number" min="0" max="10000000" step="1" placeholder="Automatic" aria-describedby="display-order-note"></label>
 <p id="display-order-note"></p>
 <label id="correction-description-label" hidden>Updated description<input id="correction-description" maxlength="220" placeholder="Optional"></label>
 <label id="correction-label" hidden>New threshold<input id="correction-goal" type="number" min="1" max="1000000"></label>

@@ -193,8 +193,10 @@
         if(snapshot.orderCount)orderNote.textContent='Sync will automatically apply A2 ordering to '+
           snapshot.orderCount+' existing achievement'+(snapshot.orderCount===1?'':'s')+
           ' on A3 at its next worldserver startup. No selection is needed for ordering.';
+        if(snapshot.queuedOrders)orderNote.textContent+=' The review includes the order queued on A2, which still needs an A2 startup.';
+        if(snapshot.waitingForA2)orderNote.textContent+=' Other pending A2 changes can sync after A2 applies them at startup.';
         message.textContent=snapshot.pending?'A3 has changes queued for its next worldserver startup.':
-          snapshot.changes.length?'Choose the catalogue changes to queue on A3.':'The catalogues match.';
+          snapshot.changes.length?'Choose the catalogue changes to queue on A3.':'No further changes to sync.';
         for(const change of snapshot.changes){
           const label=document.createElement('label');
           const checkbox=document.createElement('input');
@@ -268,6 +270,7 @@
         syncMilestoneGoal();
       }
     }
+    refreshPlacement();
     fields();
     correction();
   }
@@ -277,7 +280,9 @@
     const effectiveOrder=row&&(row.display_order||row.id*100);
     $('display-order').value=action==='edit'&&row?.display_order?row.display_order:'';
     $('display-order').placeholder=action==='edit'&&row?String(effectiveOrder):'Automatic';
-    const orderHint='Lower numbers appear first in the addon. Leave blank for automatic order.';
+    refreshPlacement();
+    const orderHint=(action==='edit'?'':'Choose a position or enter a number. ')+
+      'Lower numbers appear first. Leave blank for automatic order.';
     $('display-order-note').textContent=action==='duplicate'&&row?
       'Source achievement order '+effectiveOrder+'. '+orderHint:orderHint;
     let populatedFull=false;
@@ -329,6 +334,40 @@
     return definitions.filter(row=>categoryOf(row)===category)
       .sort((a,b)=>order(a)-order(b)||a.id-b.id).map(row=>row.id);
   }
+  function refreshPlacement(){
+    const action=$('action').value;
+    const picker=$('place-before');
+    const active=action==='create'||action==='duplicate';
+    $('place-label').hidden=!active;
+    if(picker.value&&active)$('display-order').value='';
+    picker.replaceChildren(new Option('Automatic or custom number',''));
+    if(!active)return;
+    const source=action==='duplicate'?chosen():{kind:$('kind').value,target:Number($('target').value)};
+    if(!source?.kind)return;
+    const group=categoryOf({...source,retired:false});
+    const rows=new Map(definitions.map(r=>[r.id,r]));
+    const base=catalogueOrder(group);
+    const queued=pendingOrders.get(group);
+    const ids=queued||base;
+    if(queued&&(ids.length!==base.length||!ids.every(id=>base.includes(id))))return;
+    let slots=base.map(id=>rows.get(id).display_order||id*100);
+    if(queued&&new Set(slots).size!==slots.length)slots=base.map((_,i)=>(i+1)*100);
+    ids.forEach((id,i)=>{
+      const low=i?slots[i-1]:0, high=slots[i];
+      // A new ID sorts after existing IDs at an equal position.
+      const position=Math.floor((low+high)/2);
+      const option=new Option(rows.get(id).title,String(position));
+      option.disabled=!position||position>=high;
+      picker.add(option);
+    });
+    if(slots.length){
+      const last=slots[slots.length-1];
+      picker.add(new Option('End of '+categories[group],String(Math.min(last+100,10000000))));
+    }
+  }
+  $('place-before').onchange=()=>{$('display-order').value=$('place-before').value;};
+  $('display-order').oninput=()=>{$('place-before').value='';};
+  $('target').addEventListener('change',refreshPlacement);
   function sameOrder(a,b){
     return a.length===b.length&&a.every((id,index)=>id===b[index]);
   }

@@ -198,3 +198,47 @@ class SyncIntegrationTests(HubServer):
         source['definitions'][0]['display_order'] = 78
         with self.assertRaisesRegex(ValueError, 'Refresh'):
             sync.outgoing(payload)
+
+
+class QueuedOrderTests(unittest.TestCase):
+    def setUp(self):
+        base = dict(kind='fish', goal=1, title='Fishing', objective='Catch one fish.', target=0,
+                    points=5, minutes=0, icon='INV_Fishingpole_02', retired=False, revision=1)
+        self.rows = [dict(base, id=i, display_order=n) for i,n in [(9,900),(39,1000),(124,0)]]
+        self.request = dict(id=117, action='reorder', status='pending', category='fish',
+                            ordering='9,39,124:9,124,39')
+        self.source = dict(realm=2, definitions=self.rows, requests=[self.request])
+        self.target = dict(realm=3, definitions=self.rows, requests=[], canReceiveSync=True)
+
+    @patch.object(sync, 'remote')
+    @patch.object(sync, 'read_catalogue')
+    def test_existing_and_new_recipient(self, read, remote):
+        read.return_value = self.source
+        remote.return_value = self.target
+        review = sync.review('test')
+        self.assertEqual(review['queuedOrders'], 1)
+        self.assertFalse(review['changes'])
+        self.assertEqual(review['orders'][0]['after'], [9,124,39])
+        self.assertEqual(self.rows[-1]['display_order'], 0)
+        # A3 has not yet received the last definition.
+        self.target['definitions'] = self.rows[:2]+[dict(self.rows[0],id=123,kind='boss')]
+        review = sync.review('test')
+        self.assertEqual(review['changes'][0]['actions'][0]['display_order'], 1000)
+        self.assertEqual(review['orders'][0]['display_order'], 12400)
+        self.assertFalse(review['changes'][0]['error'])
+
+    def test_conflicting_order_and_prior_changes(self):
+        self.request['ordering'] = '39,9,124:9,124,39'
+        with self.assertRaisesRegex(ValueError,'cannot be verified'):
+            sync.project_orders(self.source)
+        self.request['ordering'] = '9,39,124:9,124,39'
+        self.source['requests'].append(dict(action='create',status='pending'))
+        with self.assertRaisesRegex(ValueError,'cannot be verified'):
+            sync.project_orders(self.source)
+
+    def test_tied_slots_and_cancelled_order(self):
+        self.rows[1]['display_order'] = 900
+        projected, ids, waiting = sync.project_orders(self.source)
+        self.assertEqual([r['display_order'] for r in projected['definitions']], [100,300,200])
+        self.request['status'] = 'rejected'
+        self.assertEqual(sync.project_orders(self.source), (self.source, [], False))

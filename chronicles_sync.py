@@ -193,6 +193,44 @@ def category(row):
     return kind if kind in ('visit', 'boss') else 'fish'
 
 
+def category_slots(rows):
+    slots = {r['id']: r['display_order'] or r['id'] * 100 for r in rows}
+    before = sorted(slots, key=lambda i: (slots[i], i))
+    positions = sorted(slots.values())
+    if len(set(positions)) != len(positions):
+        positions = [100 * (i + 1) for i in range(len(slots))]
+    return before, positions
+
+
+def project_orders(source):
+    # The editor previews queued reorders. Use that same order for both
+    # new definitions and existing A3 rows, without changing the A2 snapshot.
+    pending = [r for r in reversed(source['requests']) if r['status'] == 'pending']
+    rows = {r['id']: r.copy() for r in source['definitions']}
+    projected = []
+    other_pending = False
+    for request in pending:
+        if request['action'] != 'reorder':
+            other_pending = True
+            continue
+        name = request['category']
+        before, positions = category_slots(r for r in rows.values() if category(r) == name)
+        try:
+            if other_pending:
+                raise ValueError
+            _, new = request['ordering'].split(':')
+            after = [int(i) for i in new.split(',')]
+            action = dict(action='reorder', category=name, before=before, after=after)
+            if validated(action)['ordering'] != request['ordering']:
+                raise ValueError
+        except ValueError:
+            raise ValueError('A queued A2 order cannot be verified. Apply the A2 queue at startup and review again.') from None
+        for id_, position in zip(after, positions):
+            rows[id_]['display_order'] = position
+        projected.append(request['id'])
+    return dict(source, definitions=list(rows.values())), projected, other_pending
+
+
 def order_plan(source, target):
     # Run before selected content, against the reviewed A3 category membership.
     desired = {r['id']: r['display_order'] for r in source['definitions']}
@@ -208,12 +246,8 @@ def order_plan(source, target):
         # Match reorderCatalogue's slot allocation, including ties. Only use
         # a permutation if it reproduces every stored A2 value exactly.
         if name and all(r['id'] in desired for r in rows):
-            slots = {r['id']: r['display_order'] or r['id'] * 100 for r in rows}
-            before = sorted(slots, key=lambda i: (slots[i], i))
-            after = sorted(slots, key=lambda i: (desired[i] or i * 100, i))
-            positions = sorted(slots.values())
-            if len(set(positions)) != len(positions):
-                positions = [100 * (i + 1) for i in range(len(rows))]
+            before, positions = category_slots(rows)
+            after = sorted(before, key=lambda i: (desired[i] or i * 100, i))
             if before != after and positions == [desired[i] for i in after]:
                 action = dict(action='reorder', category=name, before=before, after=after)
                 if len(validated(action)['ordering']) <= 4096:
@@ -230,7 +264,7 @@ def order_plan(source, target):
 
 
 def review(url):
-    source = read_catalogue()
+    source, projected, waiting = project_orders(read_catalogue())
     target = remote(url, '/api/chronicles/manage')
     if target.get('realm') != 3 or not target.get('canReceiveSync'):
         raise DatabaseError('A3 catalogue sync is unavailable.')
@@ -243,7 +277,8 @@ def review(url):
         change['actionBytes'] = len(json.dumps(change['actions']).encode()) - 2
     return {'changes': changes, 'pending': pending, 'target': target_version,
             'orders': orders, 'orderCount': count,
-            'review': fingerprint([changes, orders]), 'maxBytes': MAX_SYNC_BYTES,
+            'queuedOrders': len(projected), 'waitingForA2': waiting,
+            'review': fingerprint([changes, orders, projected, waiting]), 'maxBytes': MAX_SYNC_BYTES,
             'emptyBytes': len(json.dumps(dict(target=target_version, actions=orders)).encode())}
 
 

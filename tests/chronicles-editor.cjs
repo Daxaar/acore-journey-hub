@@ -61,5 +61,18 @@ async function test(){
   assert.equal(writes.length,1);
   assert.equal(writes[0].expected_revision,2);
   assert.equal(writes[0].goal,12);
+  const positions=[];
+  field('place-before').add=option=>positions.push(option);
+  context.Option=class {constructor(title,value){this.title=title;this.value=value;}};
+  field('kind').value='fish';
+  field('action').value='create';
+  field('action').onchange();
+  assert.equal(positions[0].title,'Fishing');
+  assert.equal(positions[0].value,'50');
+  field('place-before').value=positions[0].value;
+  field('place-before').onchange();
+  await submit();
+  assert.equal(writes[1].action,'create');
+  assert.equal(writes[1].display_order,50);
 }
 test().catch(error=>{console.error(error);process.exitCode=1;});

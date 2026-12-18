@@ -20,4 +20,6 @@ Manage achievements on A2. A3 accepts changes only through A2 sync. Both Hub ins
 
 The character board shows Player awards first. Within each group it follows the Manage category and display order, using ID times 100 for a zero position and ID to break ties. Assisted credit alone does not count as a Player award.
 
-After A2 applies a reorder at startup, review Sync to A3. All changed positions for existing achievements travel automatically, even with no boxes ticked. Select new achievements and other content separately. A3 applies queued requests on its next worldserver startup. Review again after startup to confirm the catalogues match.
+When creating or duplicating an achievement, choose Place before to save its position with the new definition. A2 applies both at the next startup.
+
+Sync to A3 includes verified queued A2 reorders even before A2 restarts. Other pending changes, including new definitions, must first apply on A2. If earlier pending changes prevent verifying the order, apply the A2 queue and review again. All changed positions for existing achievements travel automatically, even with no boxes ticked. Select new achievements and other content separately. A3 applies queued requests on its next worldserver startup. Review again after startup to confirm the catalogues match.
