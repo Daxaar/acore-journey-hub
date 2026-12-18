@@ -25,7 +25,7 @@
   let submittingOrder=false;
   let dragged=null;
   let selectedCategory='';
-  let progressCheckSeq=0, progressLoading=false;
+  let progressCheckSeq=0, progressLoading=false, progressError="";
   let token='', definitions=[], canPublish=false;
   const pvpEvents=new Set(['pvp_kill','pvp_duel','pvp_match','pvp_milestone','pvp_objective']);
   const correctionTypes = new Set([...Object.keys(types).filter(k=>k!=='pvp_milestone'),'fish_filtered']);
@@ -205,7 +205,7 @@
   }
   function isFullEdit(){
     const row=chosen();
-    return $('action').value==='edit'&&!!row&&!row.has_progress&&!progressLoading;
+    return $('action').value==='edit'&&!!row&&!row.has_progress&&!progressLoading&&!progressError;
   }
   function populateTargets(kind){
     $('target').replaceChildren(...(types[kind]?.[1]||[]).map(([id,label])=>new Option(label,id)));
@@ -283,6 +283,9 @@
     if(progressLoading){
       note.className='';
       note.textContent='Checking character progress…';
+    }else if(progressError){
+      note.className="progress-locked";
+      note.textContent=progressError;
     }else if(row.has_progress){
       note.className='progress-locked';
       note.textContent='Character progress exists for this achievement, so its requirements and criteria cannot be edited directly. You can still update its display details here, or use Duplicate as draft to create an updated copy and optionally archive this one.';
@@ -293,6 +296,7 @@
   }
   async function refreshEditProgress(id,populatedFull){
     const seq=++progressCheckSeq;
+    progressError='';
     progressLoading=true;
     fields();
     correction();
@@ -300,9 +304,10 @@
       const live=await request('/api/chronicles/manage/progress?id='+encodeURIComponent(id));
       if(seq!==progressCheckSeq||$('action').value!=='edit'||String(id)!==$('definition').value)return;
       const row=definitions.find(item=>item.id===Number(id));
+      if(!row||live.definition_id!==row.id||live.revision!==row.revision)
+        throw Error('This achievement changed. Refresh the catalogue before editing it.');
       if(row){
         row.has_progress=!!live.has_progress;
-        row.revision=live.revision;
         row.has_catch_filter=!!live.has_catch_filter;
       }
       progressLoading=false;
@@ -312,6 +317,7 @@
       correction();
     }catch(error){
       if(seq!==progressCheckSeq)return;
+      progressError=error.message||"Refresh the catalogue to retry.";
       progressLoading=false;
       fields();
       correction();
@@ -323,7 +329,7 @@
     const supported=row&&correctionTypes.has(row.kind);
     const goal=Number($('correction-goal').value);
     $('correction-goal').disabled=copying&&!supported;
-    $('queue').disabled=!canPublish||progressLoading||((changing||copying)&&(!row||!Number.isInteger(goal)||goal<1||
+    $('queue').disabled=!canPublish||progressLoading||!!progressError||((changing||copying)&&(!row||!Number.isInteger(goal)||goal<1||
       (changing&&(!supported||goal===row.goal))));
     if(changing){
       const unit=row?.kind==='character_state'&&row.target===1?'Level ':'';
@@ -451,7 +457,7 @@
   }
   function fill(checkLive=false){
     const row=chosen(),action=$('action').value;
-    if(action!=='edit'){progressCheckSeq++;progressLoading=false;}
+    if(action!=='edit'){progressCheckSeq++;progressLoading=false;progressError='';}
     const effectiveOrder=row&&(row.display_order||row.id*100);
     $('display-order').value=action==='edit'&&row?.display_order?row.display_order:'';
     $('display-order').placeholder=action==='edit'&&row?String(effectiveOrder):'Automatic';
@@ -708,7 +714,7 @@
       if(data.canSync)showSync();
       renderCatalogue();
       report(data.canPublish?'':'The catalogue writer is unavailable on this Hub.');
-      fill();
+      fill(true);
     }catch(error){
       $('manage-content').hidden=true;
       report(error.message);
@@ -729,6 +735,7 @@
   }
   $('definition-form').onsubmit=async event=>{
     event.preventDefault();
+    if(!canPublish||progressLoading||progressError)return;
     const button=$('queue');
     button.disabled=true;
     try{
