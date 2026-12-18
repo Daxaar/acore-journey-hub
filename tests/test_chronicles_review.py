@@ -57,3 +57,22 @@ class AccessTests(unittest.TestCase):
             write.assert_not_called()
             self.assertEqual(self.call(sync.PATH, json.dumps(payload), headers)[0],200)
             write.assert_called_once_with(payload['actions'])
+
+
+class SyncSizeTests(unittest.TestCase):
+    def test_encoded_boundary(self):
+        batch = dict(target='t'*64, actions=[dict(title='é')])
+        batch['actions'][0]['title'] += 'x'*(20000-len(sync.encode_batch(batch)))
+        self.assertEqual(len(sync.encode_batch(batch)), 20000)
+        batch['actions'][0]['title'] += 'y'
+        with self.assertRaisesRegex(ValueError, '20,001.*20,000'):
+            sync.encode_batch(batch)
+
+    @patch.object(sync, 'destination', return_value='http://localhost')
+    @patch.object(sync, 'remote')
+    def test_no_remote_post_on_overflow(self, remote, destination):
+        item = dict(id=1, new=False, error='', actions=[dict(title='x'*20000)])
+        with patch.object(sync, 'review', return_value=dict(changes=[item], review='r', target='t', pending=False)):
+            with self.assertRaisesRegex(ValueError, 'Select fewer'):
+                sync.outgoing(dict(ids=[1], review='r', target='t'))
+        remote.assert_not_called()

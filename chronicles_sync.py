@@ -16,6 +16,7 @@ PATH = '/api/chronicles/sync'
 DISPLAY = ('title', 'objective', 'icon', 'minutes', 'display_order')
 RULE = ('kind', 'target', 'points')
 LOCK = Lock()
+MAX_SYNC_BYTES = 20_000
 
 
 KEY_FILE = Path(__file__).with_name('chronicles-sync.key')
@@ -74,11 +75,19 @@ def catalogue_version(catalogue):
     return fingerprint([catalogue['realm'], catalogue['definitions'], catalogue['requests']])
 
 
+def encode_batch(payload):
+    data = json.dumps(payload).encode('utf-8')
+    if len(data) > MAX_SYNC_BYTES:
+        raise ValueError(f'Selected changes need {len(data):,} bytes. Select fewer changes to stay within '
+                         f'the {MAX_SYNC_BYTES:,}-byte A3 sync limit.')
+    return data
+
+
 def remote(url, path, payload=None, token=None):
     headers = {'Origin': url}
     data = None
     if payload is not None:
-        data = json.dumps(payload).encode()
+        data = encode_batch(payload)
         headers['X-Chronicles-Signature'] = signature(payload)
         headers.update({'X-Dashboard-Token': token, 'Content-Type': 'application/json'})
     try:
@@ -205,8 +214,10 @@ def outgoing(payload=None):
         actions = [action for item in selected for action in item['actions']]
         if len(actions) > 128:
             raise ValueError('Select fewer changes. A3 can queue 128 requests at a time.')
+        batch = {'target': result['target'], 'actions': actions}
+        encode_batch(batch)
         session = remote(url, '/api/session')
-        return remote(url, PATH, {'target': result['target'], 'actions': actions}, session['token'])
+        return remote(url, PATH, batch, session['token'])
 
 
 def incoming(payload):

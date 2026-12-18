@@ -450,6 +450,8 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 path = urlsplit(self.path).path
                 length = int(self.headers.get('Content-Length', '0'))
                 limit = MAX_REQUEST if path == '/api/journal' else MAX_NOTE_REQUEST if path == '/api/watch-notes' else 20000
+                if path == chronicles_sync.PATH:
+                    limit = chronicles_sync.MAX_SYNC_BYTES
                 if path == '/api/combat-logs':
                     limit = MAX_COMBAT_REQUEST
                 if path == '/api/combat-dashboard/captures':
