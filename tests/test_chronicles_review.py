@@ -104,3 +104,16 @@ class OpponentTests(unittest.TestCase):
             rule = dict(id=id_,rule_kind='pvp_kill',goal=30,event_filter='4,0,0,0,0,0,0,0')
             items = chronicles.pvp_criteria(rule,{}, {},0,targets)
             self.assertEqual(items[0]['label'],first)
+
+
+class SelectorTests(unittest.TestCase):
+    def test_selectors(self):
+        from pathlib import Path
+        from chronicles_management import pvp_selector
+        for kind, goal, encoded, valid in json.loads(Path(__file__).with_name('chronicles-selectors.json').read_text()):
+            with self.subTest(kind=kind, goal=goal, encoded=encoded):
+                if valid:
+                    self.assertEqual(pvp_selector(dict(event_filter=encoded),kind,goal),encoded)
+                else:
+                    with self.assertRaises(ValueError):
+                        pvp_selector(dict(event_filter=encoded),kind,goal)

@@ -1,0 +1,19 @@
+[
+  ["pvp_kill", 1, "1,0,0,0,0,0,0,0,32", true],
+  ["pvp_kill", 2, "0,0,0,64,0,0,0,0,33", true],
+  ["pvp_kill", 3, "0,0,0,64,0,0,0,0,33", false],
+  ["pvp_kill", 1, "0,0,0,64,0,0,0,0", false],
+  ["pvp_kill", 1, "0,0,0,0,0,0,0,0,512", false],
+  ["pvp_kill", 1, "11,0,0,0,0,0,0,0,32", false],
+  ["pvp_kill", 1, "0,0,0,18,0,0,0,0", true],
+  ["pvp_duel", 1, "6,3,0,10", true],
+  ["pvp_duel", 9, "99,0,0,0", true],
+  ["pvp_duel", 10, "99,0,0,0", false],
+  ["pvp_match", 1, "10,3,5,0,0,0", true],
+  ["pvp_match", 1, "1,3,5,0,0,0", false],
+  ["pvp_milestone", 7, "100,3,5,1", true],
+  ["pvp_milestone", 4, "100,3,5,1", false],
+  ["pvp_milestone", 4, "100,3,5,0", true],
+  ["pvp_objective", 1, "2,0,0,0,3;10,20", true],
+  ["pvp_objective", 1, "2,0,0,0,0;10,10", false]
+]
