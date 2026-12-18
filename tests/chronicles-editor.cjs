@@ -25,6 +25,23 @@ const context=vm.createContext({document:{getElementById:field,createElement:ele
 const run=file=>vm.runInContext(fs.readFileSync('static/'+file+'.js','utf8'),context);
 async function test(){
   field('action').value='create';
+  run('chronicles-criteria');
+  const controls=context.chroniclesCriteria(field,()=>true);
+  const html=fs.readFileSync('static/chronicles-manage.html','utf8');
+  const boxes=Array.from(html.matchAll(/data-class-bit="(\d+)"/g),m=>({dataset:{classBit:m[1]}}));
+  field('pvp-kill-classes').querySelectorAll=()=>boxes;
+  field('event-zone').options=[{value:'0'}];
+  for(const [kind,goal,encoded,valid] of require('./chronicles-selectors.json').concat([
+    ['hunt_count',3,'33,1,1,0,10,20;1,20,3,18',true],['fish_filtered',1,'38,0,0,123',true]
+  ])){
+    controls.resetEventFilters(kind);
+    const roundTrip=()=>{
+      controls.fillFilter(encoded,kind);
+      return controls.selector(kind,goal);
+    };
+    if(valid)assert.equal(roundTrip(),encoded);
+    else assert.throws(roundTrip,/./,encoded);
+  }
   run('chronicles-manage');
   await tick();
   field('definition').value='1';

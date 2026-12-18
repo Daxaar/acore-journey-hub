@@ -306,6 +306,7 @@ ASSETS.update({
     '/chronicles/compare': ('chronicles-compare.html', 'text/html; charset=utf-8'),
     '/chronicles-compare.js': ('chronicles-compare.js', 'text/javascript; charset=utf-8'),
     '/chronicles/manage': ('chronicles-manage.html', 'text/html; charset=utf-8'),
+    '/chronicles-criteria.js': ('chronicles-criteria.js', 'text/javascript; charset=utf-8'),
     '/chronicles-manage.js': ('chronicles-manage.js', 'text/javascript; charset=utf-8'),
     '/chronicles.js': ('chronicles.js', 'text/javascript; charset=utf-8'),
     '/chronicles.css': ('chronicles.css', 'text/css; charset=utf-8'),
