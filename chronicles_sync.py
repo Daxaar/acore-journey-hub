@@ -132,7 +132,7 @@ def plan(source, target):
                 details.append(f"Check ID {id_} matches the same achievement on both realms")
             rule_changed = (any(row[key] != previous[key] for key in RULE)
                             or row.get('event_filter', '') != previous.get('event_filter', ''))
-            changed = [key for key in DISPLAY if row[key] != previous[key]]
+            changed = [key for key in DISPLAY if key != 'display_order' and row[key] != previous[key]]
             if rule_changed:
                 if 'has_progress' in previous and not previous['has_progress']:
                     if row['kind'] != previous['kind']:
@@ -182,20 +182,69 @@ def plan(source, target):
     return changes
 
 
+def category(row):
+    if row['retired']:
+        return 'archived' if row.get('archived') else None
+    kind = row['kind']
+    if kind == 'character_state':
+        return {2: 'economy', 5: 'professions', 6: 'pvp'}.get(row['target'], 'quest')
+    if kind.startswith(('hunt_', 'pvp_')):
+        return kind.split('_')[0]
+    return kind if kind in ('visit', 'boss') else 'fish'
+
+
+def order_plan(source, target):
+    # Run before selected content, against the reviewed A3 category membership.
+    desired = {r['id']: r['display_order'] for r in source['definitions']}
+    groups = {}
+    for row in target['definitions']:
+        groups.setdefault(category(row), []).append(row)
+    actions, count = [], 0
+    for name, rows in groups.items():
+        changed = [r for r in rows if desired.get(r['id'], r['display_order']) != r['display_order']]
+        if not changed:
+            continue
+        count += len(changed)
+        # Match reorderCatalogue's slot allocation, including ties. Only use
+        # a permutation if it reproduces every stored A2 value exactly.
+        if name and all(r['id'] in desired for r in rows):
+            slots = {r['id']: r['display_order'] or r['id'] * 100 for r in rows}
+            before = sorted(slots, key=lambda i: (slots[i], i))
+            after = sorted(slots, key=lambda i: (desired[i] or i * 100, i))
+            positions = sorted(slots.values())
+            if len(set(positions)) != len(positions):
+                positions = [100 * (i + 1) for i in range(len(rows))]
+            if before != after and positions == [desired[i] for i in after]:
+                action = dict(action='reorder', category=name, before=before, after=after)
+                if len(validated(action)['ordering']) <= 4096:
+                    actions.append(action)
+                    continue
+        # New slots or explicit numeric positions cannot be expressed as a
+        # permutation. Preserve A3 text even if an A2 edit is left unchecked.
+        for row in changed:
+            action = dict(action='edit', definition_id=row['id'], **{k: row[k] for k in DISPLAY})
+            action['display_order'] = desired[row['id']]
+            validated(action)
+            actions.append(action)
+    return actions, count
+
+
 def review(url):
     source = read_catalogue()
     target = remote(url, '/api/chronicles/manage')
     if target.get('realm') != 3 or not target.get('canReceiveSync'):
         raise DatabaseError('A3 catalogue sync is unavailable.')
     changes = plan(source, target)
+    orders, count = order_plan(source, target)
     pending = any(item['status'] == 'pending' for item in target['requests'])
     target_version = catalogue_version(target)
     # Match the JSON encoder used by remote(), including escaped non-ASCII text.
     for change in changes:
         change['actionBytes'] = len(json.dumps(change['actions']).encode()) - 2
     return {'changes': changes, 'pending': pending, 'target': target_version,
-            'review': fingerprint(changes), 'maxBytes': MAX_SYNC_BYTES,
-            'emptyBytes': len(json.dumps(dict(target=target_version, actions=[])).encode())}
+            'orders': orders, 'orderCount': count,
+            'review': fingerprint([changes, orders]), 'maxBytes': MAX_SYNC_BYTES,
+            'emptyBytes': len(json.dumps(dict(target=target_version, actions=orders)).encode())}
 
 
 def outgoing(payload=None):
@@ -207,7 +256,7 @@ def outgoing(payload=None):
         if payload is None:
             return result
         ids = payload.get('ids')
-        if (not isinstance(ids, list) or not ids or any(type(id_) is not int for id_ in ids)
+        if (not isinstance(ids, list) or (not ids and not result['orders']) or any(type(id_) is not int for id_ in ids)
                 or len(set(ids)) != len(ids) or payload.get('review') != result['review']
                 or payload.get('target') != result['target'] or result['pending']):
             raise ValueError('Refresh the list and select changes when A3 has no pending requests.')
@@ -218,7 +267,7 @@ def outgoing(payload=None):
         available = [item['id'] for item in result['changes'] if item['new']]
         if new_ids != available[:len(new_ids)]:
             raise ValueError('Select new achievements in ID order so A3 assigns matching IDs.')
-        actions = [action for item in selected for action in item['actions']]
+        actions = result['orders'] + [action for item in selected for action in item['actions']]
         if len(actions) > 128:
             raise ValueError('Select fewer changes. A3 can queue 128 requests at a time.')
         batch = {'target': result['target'], 'actions': actions}

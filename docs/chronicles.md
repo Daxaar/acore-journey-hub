@@ -17,3 +17,7 @@ The window uses server time. It includes the start and excludes the end. An end 
 ## Catalogue ownership
 
 Manage achievements on A2. A3 accepts changes only through A2 sync. Both Hub installations require the same private, randomly generated 32-byte or longer signing key (hex text) in chronicles-sync.key beside chronicles_sync.py, readable only by the Hub account. Keep it outside source control and release packages. Rotate both copies together. A3 rejects unsigned batches even when the caller has a valid dashboard session. Retain the A3 catalogue writer for incoming batches. Keep the existing A2 destination and A3 progress and revision checks.
+
+The character board shows Player awards first. Within each group it follows the Manage category and display order, using ID times 100 for a zero position and ID to break ties. Assisted credit alone does not count as a Player award.
+
+After A2 applies a reorder at startup, review Sync to A3. All changed positions for existing achievements travel automatically, even with no boxes ticked. Select new achievements and other content separately. A3 applies queued requests on its next worldserver startup. Review again after startup to confirm the catalogues match.

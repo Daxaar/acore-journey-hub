@@ -163,22 +163,23 @@
     message.setAttribute('role','status');
     const send=document.createElement('button');
     send.type='button';
-    send.textContent='Sync selected to A3';
+    send.textContent='Sync to A3';
+    const orderNote=document.createElement('p');
     send.hidden=true;
-    section.append(heading,review,message,list,send);
+    section.append(heading,review,orderNote,message,list,send);
     $('manage-content').prepend(section);
     let snapshot;
     const selected=()=>Array.from(list.querySelectorAll('input:checked'),box=>Number(box.value));
     function checkSelection(){
       const ids=new Set(selected());
       const rows=snapshot.changes.filter(change=>ids.has(change.id));
-      const count=rows.reduce((n,row)=>n+row.actions.length,0);
+      const count=rows.reduce((n,row)=>n+row.actions.length,snapshot.orders.length);
       // The A2 encoder separates adjacent actions with a comma and space.
-      const bytes=rows.reduce((n,row)=>n+row.actionBytes,snapshot.emptyBytes)+2*Math.max(0,rows.length-1);
+      const bytes=rows.reduce((n,row)=>n+row.actionBytes,snapshot.emptyBytes)+2*Math.max(0,rows.length+(snapshot.orders.length?1:0)-1);
       const over=bytes>snapshot.maxBytes||count>128;
       message.textContent=(over?'Select fewer changes. ':'')+
         bytes+' / '+snapshot.maxBytes+' bytes, '+count+' / 128 requests.';
-      send.disabled=review.disabled||!count||over;
+      send.disabled=review.disabled||snapshot.pending||!count||over;
       return !send.disabled;
     }
     list.addEventListener('change',checkSelection);
@@ -186,8 +187,12 @@
       review.disabled=true;
       send.hidden=true;
       list.replaceChildren();
+      orderNote.textContent='';
       try {
         snapshot=await request('/api/chronicles/sync');
+        if(snapshot.orderCount)orderNote.textContent='Sync will automatically apply A2 ordering to '+
+          snapshot.orderCount+' existing achievement'+(snapshot.orderCount===1?'':'s')+
+          ' on A3 at its next worldserver startup. No selection is needed for ordering.';
         message.textContent=snapshot.pending?'A3 has changes queued for its next worldserver startup.':
           snapshot.changes.length?'Choose the catalogue changes to queue on A3.':'The catalogues match.';
         for(const change of snapshot.changes){
@@ -203,8 +208,9 @@
           row.append(label,detail);
           list.append(row);
         }
-        send.hidden=snapshot.pending||!snapshot.changes.some(change=>!change.error);
-        send.disabled=true;
+        send.hidden=snapshot.pending||(!snapshot.orderCount&&!snapshot.changes.some(change=>!change.error));
+        review.disabled=false;
+        if(!send.hidden)checkSelection();
       } catch(error){message.textContent=error.message;}
       finally {review.disabled=false;}
     }

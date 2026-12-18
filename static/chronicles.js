@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const el=id=>document.getElementById(id);
-  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',hunt:'Combat & Hunting',pvp:'PvP',quest:'Progression',economy:'Commerce',professions:'Professions'};
+  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',hunt:'Combat & Hunting',pvp:'PvP',quest:'Progression',economy:'Commerce',professions:'Professions',archived:'Archived'};
   const expanded=new Set();
   let groups=[], fallback=[], selected='', category='', board=null;
   let rosterVersion=0,boardVersion=0,busy=0,signature='';
@@ -88,12 +88,14 @@
     }
   }
   function renderList(){
-    const cards=board.cards;
-    const keys=[...new Set(cards.map(a=>a.type))];
+    // The API already orders each category by catalogue position, then ID.
+    const group=a=>a.retired?'archived':a.type;
+    const keys=Object.keys(categories).filter(key=>board.cards.some(a=>group(a)===key));
+    const cards=keys.flatMap(key=>board.cards.filter(a=>group(a)===key));
     if(category&&!keys.includes(category))category='';
     const nav=el('categories');nav.replaceChildren();
     for(const key of ['',...keys]){
-      const rows=key?cards.filter(a=>a.type===key):cards;
+      const rows=key?cards.filter(a=>group(a)===key):cards;
       const b=node(nav,'button',key?(categories[key]||'Other'):'All');
       b.type='button';
       b.setAttribute('aria-pressed',String(key===category));
@@ -102,8 +104,8 @@
     }
     el('list-title').textContent=category?(categories[category]||'Other'):'Adventure Board';
     const list=el('cards');list.replaceChildren();
-    const priority=a=>!a.available&&!a.player?3:a.player?2:a.amount?0:1;
-    for(const a of [...cards].filter(a=>!category||a.type===category).sort((a,b)=>priority(a)-priority(b)))renderRow(list,a);
+    const visible=cards.filter(a=>!category||group(a)===category);
+    for(const a of visible.sort((a,b)=>Number(!!b.player)-Number(!!a.player)))renderRow(list,a);
     if(!list.childElementCount)node(list,'p','No achievements available.');
   }
   async function load(name,background=false){

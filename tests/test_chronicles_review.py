@@ -74,7 +74,7 @@ class SyncSizeTests(unittest.TestCase):
     @patch.object(sync, 'remote')
     def test_no_remote_post_on_overflow(self, remote, destination):
         item = dict(id=1, new=False, error='', actions=[dict(title='x'*20000)])
-        with patch.object(sync, 'review', return_value=dict(changes=[item], review='r', target='t', pending=False)):
+        with patch.object(sync, 'review', return_value=dict(changes=[item], orders=[], review='r', target='t', pending=False)):
             with self.assertRaisesRegex(ValueError, 'Select fewer'):
                 sync.outgoing(dict(ids=[1], review='r', target='t'))
         remote.assert_not_called()
@@ -144,3 +144,57 @@ class SyncIntegrationTests(HubServer):
             self.assertEqual(len(actions),4)
             size = review['emptyBytes']+sum(x['actionBytes'] for x in review['changes'])+2
             self.assertEqual(size,len(sync.encode_batch(dict(target=review['target'],actions=actions))))
+
+
+    @patch.object(sync, 'LOCK', nullcontext())
+    @patch.dict(os.environ, JOURNEY_HUB_CHRONICLES_REALM='3', JOURNEY_HUB_CHRONICLES_TELEMETRY='0')
+    @patch.object(sync, 'signing_key', return_value=b'z'*32)
+    def test_signed_implicit_order(self, key):
+        self.server.RequestHandlerClass = dashboard.handler(dashboard.SnapshotCache(), self.server.server_port)
+        url = f'http://127.0.0.1:{self.server.server_port}'
+        base = dict(revision=1, title='Fishing', objective='Catch five fish.', kind='fish', target=0,
+                    goal=5, points=10, icon='INV_Misc_Fish_02', minutes=0, retired=False, has_progress=1)
+        target = dict(realm=3, definitions=[dict(base, id=i, display_order=0) for i in [1,2,3]],
+                      requests=[], canPublish=True)
+        source = dict(realm=2, definitions=[dict(base, id=i, display_order=n)
+                                           for i,n in [(1,200),(2,300),(3,100)]], requests=[])
+        with patch.object(sync, 'destination', return_value=url), patch.object(sync, 'submit', return_value={}) as write, \
+                patch('chronicles_management.read_catalogue', side_effect=lambda:target.copy()), \
+                patch.object(sync, 'read_catalogue', side_effect=[source,source,target]):
+            review = sync.outgoing()
+            self.assertEqual(review['changes'], [])
+            self.assertEqual(review['orderCount'], 3)
+            sync.outgoing(dict(ids=[], review=review['review'], target=review['target']))
+            self.assertEqual(write.call_args.args[0], [dict(action='reorder', category='fish',
+                                                            before=[1,2,3], after=[3,1,2])])
+
+    @patch.object(sync, 'destination', return_value='http://localhost')
+    @patch.object(sync, 'remote')
+    @patch.object(sync, 'read_catalogue')
+    def test_numeric_order_preserves_unselected_content(self, read, remote, destination):
+        base = dict(id=1, revision=1, title='Fishing', objective='Catch five fish.', kind='fish', target=0,
+                    goal=5, points=10, icon='INV_Misc_Fish_02', minutes=0, retired=False, display_order=0)
+        source = dict(realm=2, definitions=[dict(base, title='New name', display_order=77),
+                                           dict(base, id=2, display_order=12)], requests=[])
+        read.return_value = source
+        target = dict(realm=3, definitions=[base], requests=[], canReceiveSync=True)
+        def reply(url, path, *args):
+            if path == '/api/chronicles/manage':
+                return target
+            return dict(token='test') if path == '/api/session' else {}
+        remote.side_effect = reply
+        review = sync.outgoing()
+        payload = dict(ids=[], review=review['review'], target=review['target'])
+        sync.outgoing(payload)
+        batch = remote.call_args.args[2]
+        self.assertEqual(len(batch['actions']), 1)
+        self.assertEqual(batch['actions'][0]['title'], 'Fishing')
+        self.assertEqual(batch['actions'][0]['display_order'], 77)
+        self.assertEqual(len(sync.encode_batch(batch)), review['emptyBytes'])
+        sync.outgoing(dict(payload, ids=[2]))
+        batch = remote.call_args.args[2]
+        self.assertEqual(batch['actions'][-1]['display_order'], 12)
+        self.assertEqual(len(sync.encode_batch(batch)), review['emptyBytes']+review['changes'][1]['actionBytes']+2)
+        source['definitions'][0]['display_order'] = 78
+        with self.assertRaisesRegex(ValueError, 'Refresh'):
+            sync.outgoing(payload)

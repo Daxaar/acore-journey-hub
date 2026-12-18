@@ -81,7 +81,7 @@ LEFT JOIN azeroth_chronicles.fish_total t ON t.guid=c.guid AND d.kind='fish_tota
 LEFT JOIN azeroth_chronicles.progress v ON v.guid=c.guid AND v.id=d.id AND v.tier='Player'
 LEFT JOIN azeroth_chronicles.award a ON a.guid=c.guid AND a.id=d.id AND a.tier='Player'
 LEFT JOIN azeroth_chronicles.award b ON b.guid=c.guid AND b.id=d.id AND b.tier='Assisted'
-WHERE c.name='{name}' AND c.deleteDate IS NULL AND (retired.definition_id IS NULL OR a.guid IS NOT NULL OR b.guid IS NOT NULL) ORDER BY d.id;
+WHERE c.name='{name}' AND c.deleteDate IS NULL AND (retired.definition_id IS NULL OR a.guid IS NOT NULL OR b.guid IS NOT NULL) ORDER BY COALESCE(NULLIF(d.display_order,0),d.id*100),d.id;
 SELECT JSON_OBJECT('kind','location','id',l.definition_id,'label',l.label,'visited',v.guid IS NOT NULL)
 FROM acore_characters.characters c CROSS JOIN azeroth_chronicles.location l
 LEFT JOIN azeroth_chronicles.visit v ON v.guid=c.guid AND v.id=l.definition_id AND v.zone=l.zone
