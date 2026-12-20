@@ -28,11 +28,20 @@ def main():
     paper={**item(1004,'Resilient Parchment'),'owned':0,'required':1}
     def recipe(entry,name,outputs):return {'id':entry,'name':name,'rank':'','status':'unlearned','difficulty':'unlearned','cast_time_ms':3000,'required_skill':1,'restricted':False,'description':'Synthetic spell description','outputs':outputs,'reagents':[ink,paper],'tools':[],'tool_categories':['Virtuoso Inking Set'],'focus':'','icon':None,'group':'Other','has_materials':False,'material_count':0}
     recipes=[recipe(2001,'Glyph of Barkskin',[{**item(1001,'Glyph of Barkskin'),'minimum':1,'maximum':1}]),recipe(2002,'Glyph of Arcane Power',[{**item(1002,'Glyph of Arcane Power'),'minimum':1,'maximum':1}]),recipe(2003,'Synthetic enchantment',[])]
+    def craft(spell,entry,name,quality,slot=0,status='unlearned'):
+        output={**item(entry,name),'quality':quality,'slot':slot,'minimum':1,'maximum':1}
+        return {**recipe(spell,name,[output]),'status':status,'group':'Plate' if slot else 'Other'}
+    recipes.extend([
+        {**craft(2333,3390,'Elixir of Lesser Agility',1),'teaching_item':{'id':3396,'quality':2}},
+        {**craft(3449,3824,'Shadow Oil',1),'teaching_item':{'id':6068}},craft(2010,1010,'Poor output',0),
+        craft(2011,1011,'Unknown output',None),craft(2012,1012,'Epic boots',4,8),
+        craft(2013,1013,'Known boots',4,8,'learned'),craft(2014,1014,'Rare helm',3,1)])
     payloads={'/api/session':{'token':'synthetic','groups':{'selected':'example','groups':[{'id':'example','name':'Example','members':['Aster']}]}},
               '/api/settings':{'ok':True,'settings':DEFAULTS},
               '/api/skills':{'ok':True,'result':{'characters':[character],'professions':[skill]}},
               '/api/professions':{'ok':True,'result':{'characters':[character],'recipes':recipes,'refreshed_at':'2026-10-29T12:00:00Z'}}}
-    items={i['id']:i for i in [*recipes[0]['outputs'],*recipes[1]['outputs'],ink,paper]}
+    items={i['id']:i for i in [ink,paper]}
+    items.update({i['id']:i for r in recipes for i in r['outputs']})
     sword={**item(1005,'Example sword'),'class_names':[],'glyph_type':None,'MaxDurability':100,'armor':30,'spell_effects':[{'label':'Equip','text':'Increases attack power by 12.'}]}
     items[1005]=sword
     inventory=build_inventory([{'kind':'character','guid':7,'name':'Aster','race':7,'class':1,'level':80},
@@ -73,7 +82,10 @@ def main():
             button.focus();assert training_tip.is_visible()
             page.locator('#prof-refresh').focus();assert training_tip.is_hidden()
             page.set_viewport_size({'width':390,'height':844})
-            button.focus();assert training_tip.is_visible()
+            # Scrolling hides tooltips. Settle the mobile layout before testing keyboard focus.
+            button.scroll_into_view_if_needed()
+            page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+            button.focus();training_tip.wait_for(state='visible')
             bounds=training_tip.bounding_box();assert bounds['x']>=0 and bounds['x']+bounds['width']<=390
             page.set_viewport_size({'width':1400,'height':1000})
             assert 'cap 150' in bar.get_attribute('title')
@@ -108,6 +120,35 @@ def main():
             check(page.locator('.recipe-row').filter(has_text='Glyph of Arcane Power'),'Glyph of Arcane Power')
             page.locator('.recipe-row').filter(has_text='Glyph of Arcane Power').hover()
             assert all(t in tip.inner_text() for t in ['3 sec cast','Virtuoso Inking Set','Ethereal Ink','Major Glyph','Classes: Shaman','Max Stack: 20','20%'])
+            page.get_by_label('Search recipes').fill('')
+            quality=page.get_by_label('Crafted item quality')
+            def shown():
+                return set(page.locator('.recipe-row').evaluate_all('(rows)=>rows.map(r=>Number(r.dataset.recipe))'))
+            page.locator('#recipes-all').click()
+            assert quality.input_value()=='' and shown()=={r['id'] for r in recipes}
+            quality.select_option('0')
+            assert shown()=={2010}
+            quality.select_option('2')
+            assert not shown() and page.locator('.game-empty',has_text='No recipes match').is_visible()
+            quality.select_option('1')
+            assert shown()=={2001,2002,2333,3449}
+            page.locator('[data-recipe="3449"]').click()
+            for target in [page.locator('[data-recipe="3449"]'),page.locator('.recipe-detail-title'),page.locator('.recipe-item').first]:
+                target.scroll_into_view_if_needed();page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+                target.hover()
+                assert tip.is_visible() and 'Crafting spell ID: 3449' in tip.inner_text() and '6068' not in tip.inner_text(),tip.text_content()
+            page.locator('.recipe-item').nth(1).hover()
+            assert 'Crafting spell ID' not in tip.inner_text()
+            quality.select_option('4')
+            page.locator('#prof-subclass').select_option('Plate')
+            page.locator('#prof-slot').select_option('8')
+            for view,expected in [('learned',{2013}),('unlearned',{2012}),('all',{2012,2013})]:
+                page.locator('#recipes-'+view).click()
+                assert shown()==expected
+            page.locator('#prof-slot').select_option('1')
+            assert not shown()
+            quality.select_option('')
+            assert shown()=={2014} and page.locator('#prof-subclass').input_value()=='Plate'
             # Exercise asynchronous enrichment, cache reuse, stale responses and outage fallback.
             page.evaluate('''() => { window.testTip=document.createElement('div');testTip.className='game-item-tooltip';document.body.append(testTip);testTip.hidden=false;ItemTooltip.render(testTip,{id:1007,name:'Old item'}); }''')
             page.wait_for_timeout(100)

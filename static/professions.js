@@ -137,7 +137,16 @@ function renderRecipes(){
  if(!recipeData)return;
  for(const key of ['learned','unlearned','all'])$('recipes-'+key).setAttribute('aria-pressed',String(mode===key));
  const terms=$('prof-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean),category=$('prof-subclass').value,slot=$('prof-slot').value;
- const recipes=recipeData.recipes.filter(r=>(mode==='all'||(mode==='learned'?r.status!=='unlearned':r.status==='unlearned'))&&(!category||r.group===category)&&(!slot||(r.outputs[0]?.slot||0)===Number(slot))&&(!$('prof-materials').checked||r.has_materials)&&terms.every(t=>(r.name+' '+r.id+' '+r.reagents.map(x=>x.name).join(' ')).toLowerCase().includes(t)));
+ const quality=$('prof-quality').value;
+ const haveMaterials=$('prof-materials').checked;
+ const recipes=recipeData.recipes.filter(r=>
+  (mode==='all'||(mode==='learned'?r.status!=='unlearned':r.status==='unlearned')) &&
+  (!category||r.group===category) &&
+  (!slot||(r.outputs[0]?.slot||0)===Number(slot)) &&
+  (quality===''||r.outputs.some(item=>item.quality===Number(quality))) &&
+  (!haveMaterials||r.has_materials) &&
+  terms.every(t=>(r.name+' '+r.id+' '+r.reagents.map(x=>x.name).join(' ')).toLowerCase().includes(t))
+ );
  const learned=recipeData.recipes.filter(r=>r.status!=='unlearned').length;
  $('prof-recipe-count').textContent=`${recipes.length} shown · ${learned} learned/granted · ${recipeData.recipes.length-learned} unlearned`;
  const list=$('prof-recipes');list.replaceChildren();const groups=new Map();
@@ -162,7 +171,7 @@ function renderRecipe(recipe){
  line((recipe.status==='unlearned'?'Unlearned':recipe.status==='superseded'?'Superseded by a learned rank':recipe.learning_source)+' · Requires skill '+recipe.required_skill,'game-detail-note');
  if(recipe.restricted)line('This recipe has class/race restrictions that do not match this character.','recipe-reagent-missing');
  if(recipe.description){const text=recipe.description.replace(/\$[bB]/g,'\n');line(text);if(/\$/.test(text))line('Some formula values in this server text require the live client.','game-detail-note');}
- if(recipe.outputs.length){detail.append(node('h3','Creates'));for(const out of recipe.outputs){const row=node('div',null,'recipe-item');row.append(icon(out.icon),wowheadLink(out.name+' ×'+(out.minimum===out.maximum?out.minimum:out.minimum+'–'+out.maximum),'item',out.id));attachProfessionTooltip(row,out);detail.append(row);}}
+ if(recipe.outputs.length){detail.append(node('h3','Creates'));for(const out of recipe.outputs){const row=node('div',null,'recipe-item');row.append(icon(out.icon),wowheadLink(out.name+' ×'+(out.minimum===out.maximum?out.minimum:out.minimum+'–'+out.maximum),'item',out.id));attachProfessionTooltip(row,out,recipe);detail.append(row);}}
  detail.append(node('h3','Reagents'));
  if(!recipe.reagents.length)line('No counted reagents in the server definition.');
  for(const reagent of recipe.reagents){const row=node('div',null,'recipe-item');row.append(icon(reagent.icon));const copy=node('div');const name=node('p');name.append(wowheadLink(reagent.name,'item',reagent.id));copy.append(name,node('p',`${reagent.owned}/${reagent.required} in carried bags`,reagent.owned>=reagent.required?'recipe-reagent-ready':'recipe-reagent-missing'));row.append(copy);attachProfessionTooltip(row,reagent);detail.append(row);}
@@ -173,7 +182,8 @@ $('prof-smelting').addEventListener('click',()=>{browseMining=true;renderProfess
 $('prof-refresh').addEventListener('click',()=>loadGroup());
 $('prof-skill').addEventListener('change',()=>{if(groupBusy)return;currentSkill=Number($('prof-skill').value);browseMining=false;selectedRecipe=null;loadRecipes(true);});
 for(const key of ['learned','unlearned','all'])$('recipes-'+key).addEventListener('click',()=>{mode=key;selectedRecipe=null;renderRecipes();});
-$('prof-search').addEventListener('input',renderRecipes);$('prof-materials').addEventListener('change',renderRecipes);$('prof-subclass').addEventListener('change',renderRecipes);$('prof-slot').addEventListener('change',renderRecipes);
+$('prof-search').addEventListener('input',renderRecipes);
+for(const id of ['prof-materials','prof-subclass','prof-slot','prof-quality'])$(id).addEventListener('change',renderRecipes);
 $('prof-group').addEventListener('change',async()=>{
  if(groupBusy)return;groupBusy=true;$('prof-group').disabled=true;$('prof-refresh').disabled=true;
  try{const response=await fetch('/api/groups',{method:'POST',headers:{'Content-Type':'application/json','X-Dashboard-Token':token},body:JSON.stringify({action:'select',id:$('prof-group').value})});const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.error||'Cannot select group.');

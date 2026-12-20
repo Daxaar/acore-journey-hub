@@ -29,6 +29,7 @@ window.ItemTooltip = (() => {
   if(recipe){
    const heading=el('div',undefined,'tooltip-heading');heading.append(icon(item||recipe),el('h3',recipe.name));tooltip.append(heading);
    if(recipe.cast_time_ms!==null&&recipe.cast_time_ms!==undefined)line(recipe.cast_time_ms===0?'Instant':`${recipe.cast_time_ms/1000} sec cast`);
+   line('Crafting spell ID: '+recipe.id,'tooltip-note');
    line('Requires skill '+recipe.required_skill);
    const tools=[...(recipe.tools||[]).map(t=>t.name),...(recipe.tool_categories||[])];
    if(tools.length){line('Tools:');line([...new Set(tools)].join(', '),'tooltip-requirement');}

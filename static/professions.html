@@ -47,6 +47,12 @@
 <div class="profession-filters"><label for="prof-materials"><input id="prof-materials" type="checkbox">Have materials</label>
 <select id="prof-subclass" aria-label="Recipe category"><option value="">All subclasses</option></select>
 <select id="prof-slot" aria-label="Equipment slot"><option value="">All slots</option></select>
+<select id="prof-quality" aria-label="Crafted item quality">
+<option value="">All qualities</option>
+<option value="0">Poor</option><option value="1">Common</option><option value="2">Uncommon</option>
+<option value="3">Rare</option><option value="4">Epic</option><option value="5">Legendary</option>
+<option value="6">Artifact</option><option value="7">Heirloom</option>
+</select>
 <input id="prof-search" type="search" maxlength="100" placeholder="Search recipe, reagent or ID…" aria-label="Search recipes"></div>
 <p id="prof-recipe-count" class="game-skills-note" role="status"></p>
 <div class="profession-content"><div id="prof-recipes" class="profession-recipe-list" aria-label="Recipes"></div><article id="prof-detail" class="profession-recipe-detail" aria-label="Selected recipe details"><p>Select a recipe.</p></article></div></div>
