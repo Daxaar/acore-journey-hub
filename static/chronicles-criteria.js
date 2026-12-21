@@ -1,8 +1,102 @@
 'use strict';
 function chroniclesCriteria($,isFullEdit){
   const pvpEvents=new Set(['pvp_kill','pvp_duel','pvp_match','pvp_milestone','pvp_objective']);
-  const filteredEvents=new Set(['fish_filtered','hunt_count','hunt_distinct',...pvpEvents]);
+  const filteredEvents=new Set(['fish_filtered','hunt_count','hunt_distinct','recipe_collection',...pvpEvents]);
   const zoneKinds=new Set(['fish_filtered','hunt_count','hunt_distinct','pvp_kill','pvp_duel','pvp_objective']);
+  const recipeProfessions={171:'Alchemy',164:'Blacksmithing',185:'Cooking',333:'Enchanting',202:'Engineering',
+    129:'First Aid',773:'Inscription',755:'Jewelcrafting',165:'Leatherworking',197:'Tailoring'};
+  const recipeSources={0:'Any source',1:'Trainer',2:'Vendor',3:'Quest',4:'Discovery',5:'Automatically learned',
+    6:'Crafted recipe',7:'Dungeon drop',8:'Raid drop',9:'World drop',10:'Chest or container',
+    11:'Pickpocketing',12:'Skinning',13:'Scripted interaction'};
+  const maxRecipeSpells=100, maxRecipeBytes=768;
+  let recipeCatalogue=null;
+  let lastAutoSpellCount=0;
+  function setRecipeCatalogue(map){recipeCatalogue=map&&Object.keys(map).length?map:null;}
+  function recipeSourceLabels(mask){
+    const labels=[];
+    for(let code=1;code<=13;code++)if(mask&(1<<(code-1)))labels.push(recipeSources[code]);
+    return labels.length?labels.join(', '):'no verified source';
+  }
+  function parseRecipeSpells(raw){
+    const trimmed=(raw||'').trim();
+    if(!trimmed)return [];
+    if(!/^\d+(?:\s*,\s*\d+)*$/.test(trimmed))throw Error('Enter comma-separated numeric recipe spell IDs.');
+    const ids=trimmed.split(',').map(s=>Number(s.trim()));
+    if(ids.some(id=>!Number.isInteger(id)||id<1||id>4294967295))
+      throw Error('Recipe spell IDs must be valid positive integers.');
+    const seen=new Set(), dupes=[];
+    for(const id of ids){
+      if(seen.has(id)&&!dupes.includes(id))dupes.push(id);
+      seen.add(id);
+    }
+    if(dupes.length)throw Error('Duplicate recipe spell IDs are not allowed: '+dupes.join(', ')+'.');
+    if(ids.length>maxRecipeSpells)throw Error('Enter at most '+maxRecipeSpells+' recipe spell IDs.');
+    return ids.sort((a,b)=>a-b);
+  }
+  function validateRecipeCatalogue(skill,source,spells,goal){
+    if(!recipeCatalogue)return null;
+    const bit=source>0?(1<<(source-1)):0;
+    if(spells.length){
+      const mismatches=[];
+      for(const sid of spells){
+        const entry=recipeCatalogue[String(sid)];
+        if(!entry){mismatches.push(sid+' (unknown or non-crafting spell)');continue;}
+        const [entrySkill,entryMask]=entry;
+        if(entrySkill!==skill){
+          mismatches.push(sid+' (belongs to '+(recipeProfessions[entrySkill]||'skill #'+entrySkill)+', not '+recipeProfessions[skill]+')');
+          continue;
+        }
+        if(bit&&!(entryMask&bit))
+          mismatches.push(sid+' (not available from '+recipeSources[source]+'; available via '+recipeSourceLabels(entryMask)+')');
+      }
+      if(mismatches.length)throw Error('Mismatched recipe spell IDs: '+mismatches.join('; ')+'.');
+      return spells.length;
+    }
+    let eligible=0;
+    for(const entry of Object.values(recipeCatalogue)){
+      if(entry[0]===skill&&(!bit||(entry[1]&bit)))eligible++;
+    }
+    if(goal&&goal>eligible)
+      throw Error('Goal ('+goal+') exceeds the '+eligible+' eligible '+recipeProfessions[skill]+' recipes for '+recipeSources[source]+' on this realm.');
+    return eligible;
+  }
+  function updateRecipeHint(autoGoal=false){
+    const hint=$('recipe-hint');
+    if(!hint)return;
+    const action=$('action').value;
+    const activeKind=(action==='create'||isFullEdit())?$('kind').value:'';
+    if(activeKind!=='recipe_collection'){hint.textContent='';return;}
+    const skill=Number($('recipe-profession').value)||171;
+    const source=Number($('recipe-source').value)||0;
+    try{
+      const spells=parseRecipeSpells($('recipe-spells').value);
+      const encoded=skill+','+source+(spells.length?';'+spells.join(','):'');
+      if(encoded.length>maxRecipeBytes)throw Error('Recipe filter exceeds the '+maxRecipeBytes+'-byte server limit.');
+      if(autoGoal){
+        const goalInput=$('goal');
+        const current=Number(goalInput.value)||0;
+        if(spells.length){
+          if(!current||current===1||current===lastAutoSpellCount||current>spells.length)
+            goalInput.value=String(spells.length);
+          lastAutoSpellCount=spells.length;
+        }else{
+          lastAutoSpellCount=0;
+        }
+      }
+      const goal=Number($('goal').value)||0;
+      const count=validateRecipeCatalogue(skill,source,spells,goal);
+      if(spells.length){
+        hint.textContent=spells.length+' distinct spell'+(spells.length===1?'':'s')+' selected ('+encoded.length+' / '+maxRecipeBytes+' bytes)'+
+          (spells.length<=10?' · Expandable checklist enabled.':' · Displays X / N progress.');
+      }else if(count!==null){
+        hint.textContent=count+' eligible '+recipeProfessions[skill]+' recipe'+(count===1?'':'s')+' for '+recipeSources[source]+' on this realm.';
+      }else{
+        hint.textContent='Optional spell list (max '+maxRecipeSpells+' IDs, '+maxRecipeBytes+' bytes).';
+      }
+    }catch(error){
+      hint.textContent=error.message;
+    }
+  }
   function setKillClassMask(mask){
     for(const box of $('pvp-kill-classes').querySelectorAll('input[data-class-bit]'))
       box.checked=!!(mask&Number(box.dataset.classBit));
@@ -30,8 +124,10 @@ function chroniclesCriteria($,isFullEdit){
     $('pvp-match-filters').hidden=kind!=='pvp_match';
     $('pvp-milestone-filters').hidden=kind!=='pvp_milestone';
     $('pvp-objective-filters').hidden=kind!=='pvp_objective';
+    $('recipe-filters').hidden=kind!=='recipe_collection';
     $('custom-zone-label').hidden=!showZone||$('event-zone').value!=='custom';
     $('custom-zone').disabled=$('custom-zone-label').hidden;
+    if(kind==='recipe_collection')updateRecipeHint(false);
   }
   // Some stored flags have no checkbox. Keep them when editing the same rule.
   let killExtra=0, objectiveExtra=0;
@@ -106,6 +202,17 @@ function chroniclesCriteria($,isFullEdit){
       $('pvp-obj-entries').value=tail;
       return;
     }
+    if(kind==='recipe_collection'){
+      const [skill=171,source=0]=nums;
+      if(!recipeProfessions[skill])throw Error('Unsupported crafting profession.');
+      if(!(source in recipeSources))throw Error('Unsupported recipe source.');
+      $('recipe-profession').value=String(skill);
+      $('recipe-source').value=String(source);
+      $('recipe-spells').value=tail;
+      lastAutoSpellCount=tail?tail.split(',').filter(Boolean).length:0;
+      updateRecipeHint(false);
+      return;
+    }
     const [zone=0,type=0,rare=0,item=0,...entries]=nums;
     const [minimum=0,maximum=0,above=0,playerMaximum=0]=tail.split(',').map(Number);
     $('creature-min-level').value=minimum||'';
@@ -173,6 +280,20 @@ function chroniclesCriteria($,isFullEdit){
       }
       return base;
     }
+    if(kind==='recipe_collection'){
+      const skill=Number($('recipe-profession').value);
+      const source=Number($('recipe-source').value);
+      if(!recipeProfessions[skill])throw Error('Choose a supported crafting profession.');
+      if(!(source in recipeSources))throw Error('Choose an approved recipe source filter.');
+      const spells=parseRecipeSpells($('recipe-spells').value);
+      if(spells.length&&goal>spells.length)
+        throw Error('Goal ('+goal+') exceeds the '+spells.length+' distinct recipe spell IDs supplied.');
+      const encoded=skill+','+source+(spells.length?';'+spells.join(','):'');
+      if(encoded.length>maxRecipeBytes)
+        throw Error('Recipe filter exceeds the '+maxRecipeBytes+'-byte server limit.');
+      validateRecipeCatalogue(skill,source,spells,goal);
+      return encoded;
+    }
     const zone=readZone();
     if(kind==='fish_filtered')return [zone,0,0,Number($('fish-item').value)].join(',');
     const entries=$('creature-entries').value.trim();
@@ -189,7 +310,7 @@ function chroniclesCriteria($,isFullEdit){
     setZoneValue(0);
     for(const id of ['creature-min-level','creature-max-level','creature-levels-above','player-max-level','creature-entries','fish-item',
       'pvp-area','pvp-min-levels','pvp-window-sec','pvp-target-streak','pvp-min-hp','pvp-duel-maxdmg',
-      'pvp-match-hk','pvp-match-obj','pvp-match-bots','pvp-ms-hk','pvp-ms-wins','pvp-obj-item','pvp-obj-source','pvp-obj-entries'])
+      'pvp-match-hk','pvp-match-obj','pvp-match-bots','pvp-ms-hk','pvp-ms-wins','pvp-obj-item','pvp-obj-source','pvp-obj-entries','recipe-spells'])
       $(id).value='';
     $('creature-type').value='0';
     $('pvp-kill-mode').value='0';
@@ -198,6 +319,9 @@ function chroniclesCriteria($,isFullEdit){
     $('pvp-arena-size').value='0';
     $('pvp-ms-mask').value='63';
     $('pvp-obj-type').value='1';
+    $('recipe-profession').value='171';
+    $('recipe-source').value='0';
+    lastAutoSpellCount=0;
     for(const id of ['rare-creatures','pvp-flag-capital','pvp-flag-openworld','pvp-flag-ungrouped','pvp-flag-unassisted','pvp-flag-singlematch',
       'pvp-flag-distinct-class','pvp-duel-mirror','pvp-duel-atlevel','pvp-duel-approx','pvp-duel-unarmed','pvp-duel-streak','pvp-duel-contested',
       'pvp-match-win','pvp-match-zero-deaths','pvp-match-top-kb','pvp-match-rivalry','pvp-match-wsg','pvp-match-ab','pvp-match-av',
@@ -221,5 +345,5 @@ function chroniclesCriteria($,isFullEdit){
     for(let b=0;b<6;b++)if(mask&(1<<b))bgCount++;
     return (hk?1:0)+(perBg?bgCount*wins:(bgCount?wins:0));
   }
-  return {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask};
+  return {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint};
 }

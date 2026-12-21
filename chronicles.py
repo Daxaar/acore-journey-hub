@@ -13,7 +13,7 @@ START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY;
 SELECT JSON_OBJECT('kind','meta','read_only',@@SESSION.transaction_read_only);
 """
 HEALTH = """h.touched BETWEEN UTC_TIMESTAMP() - INTERVAL 75 SECOND AND UTC_TIMESTAMP()
- AND CASE d.kind WHEN 'boss' THEN h.bosses WHEN 'hunt_count' THEN h.hunting WHEN 'hunt_distinct' THEN h.hunting WHEN 'pvp_kill' THEN h.pvp WHEN 'pvp_duel' THEN h.pvp WHEN 'pvp_match' THEN h.pvp WHEN 'pvp_milestone' THEN h.pvp WHEN 'pvp_objective' THEN h.pvp WHEN 'fish' THEN h.fishing WHEN 'fish_total' THEN h.fishing WHEN 'fish_zones' THEN h.fishing WHEN 'fish_species' THEN h.fishing WHEN 'fish_window' THEN h.fishing WHEN 'fish_filtered' THEN h.fishing WHEN 'fish_junk' THEN h.fishing WHEN 'character_state' THEN IF(d.target=6,(h.player_facts OR h.pvp),h.player_facts) ELSE h.exploration END"""
+ AND CASE d.kind WHEN 'boss' THEN h.bosses WHEN 'hunt_count' THEN h.hunting WHEN 'hunt_distinct' THEN h.hunting WHEN 'pvp_kill' THEN h.pvp WHEN 'pvp_duel' THEN h.pvp WHEN 'pvp_match' THEN h.pvp WHEN 'pvp_milestone' THEN h.pvp WHEN 'pvp_objective' THEN h.pvp WHEN 'recipe_collection' THEN h.recipes WHEN 'fish' THEN h.fishing WHEN 'fish_total' THEN h.fishing WHEN 'fish_zones' THEN h.fishing WHEN 'fish_species' THEN h.fishing WHEN 'fish_window' THEN h.fishing WHEN 'fish_filtered' THEN h.fishing WHEN 'fish_junk' THEN h.fishing WHEN 'character_state' THEN IF(d.target=6,(h.player_facts OR h.pvp),h.player_facts) ELSE h.exploration END"""
 
 
 class ReadTelemetry:
@@ -66,12 +66,13 @@ JOIN azeroth_chronicles.installation i ON i.realm={realm} AND i.version_no=1
 JOIN acore_auth.realmlist r ON r.id=1 AND r.name='{label}'
 LEFT JOIN azeroth_chronicles.health h ON h.singleton=1
 WHERE c.name='{name}' AND c.deleteDate IS NULL AND c.race IN(1,2,3,4,5,6,7,8,10,11) LIMIT 1;
-SELECT JSON_OBJECT('kind','card','id',d.id,'rule_kind',d.kind,'event_filter',COALESCE(ef.selector,''),'type',CASE WHEN d.kind='character_state' THEN CASE d.target WHEN 2 THEN 'economy' WHEN 5 THEN 'professions' WHEN 6 THEN 'pvp' ELSE 'quest' END WHEN d.kind IN('hunt_count','hunt_distinct') THEN 'hunt' WHEN d.kind IN('pvp_kill','pvp_duel','pvp_match','pvp_milestone','pvp_objective') THEN 'pvp' WHEN d.kind IN('visit','boss') THEN d.kind ELSE 'fish' END,'title',d.title,'text',d.objective,'icon',d.icon,
+SELECT JSON_OBJECT('kind','card','id',d.id,'rule_kind',d.kind,'event_filter',COALESCE(ef.selector,''),'type',CASE WHEN d.kind='character_state' THEN CASE d.target WHEN 2 THEN 'economy' WHEN 5 THEN 'professions' WHEN 6 THEN 'pvp' ELSE 'quest' END WHEN d.kind='recipe_collection' THEN 'professions' WHEN d.kind IN('hunt_count','hunt_distinct') THEN 'hunt' WHEN d.kind IN('pvp_kill','pvp_duel','pvp_match','pvp_milestone','pvp_objective') THEN 'pvp' WHEN d.kind IN('visit','boss') THEN d.kind ELSE 'fish' END,'title',d.title,'text',d.objective,'icon',d.icon,
  'goal',d.goal,'target',d.target,'minutes',d.minutes,'points',d.points,'amount',CASE WHEN d.kind='fish_total' THEN LEAST(d.goal,COALESCE(t.amount,0))
   WHEN d.kind IN('fish_zones','fish_species') THEN LEAST(d.goal,(SELECT COUNT(*)
    FROM azeroth_chronicles.fish_discovery f WHERE f.guid=c.guid AND f.dimension=IF(d.kind='fish_zones','zone','species')))
   ELSE COALESCE(v.amount,0) END,
- 'player',a.earned_utc,'assisted',b.earned_utc,'credited',COALESCE(a.points,0),
+ 'player',IF(a.guid IS NULL,NULL,COALESCE(CAST(a.earned_utc AS CHAR),'unknown')),
+ 'assisted',IF(b.guid IS NULL,NULL,COALESCE(CAST(b.earned_utc AS CHAR),'unknown')),'credited',COALESCE(a.points,0),
  'available',COALESCE(({HEALTH}) AND retired.definition_id IS NULL,0),'retired',retired.definition_id IS NOT NULL)
 FROM acore_characters.characters c CROSS JOIN azeroth_chronicles.definition d
 LEFT JOIN azeroth_chronicles.health h ON h.singleton=1
@@ -103,6 +104,19 @@ FROM (
  WHERE c.name='{name}' AND c.deleteDate IS NULL
 ) tc LEFT JOIN acore_characters.characters t ON t.guid=tc.target_guid
 WHERE tc.opponent_rank<=5 ORDER BY tc.id,tc.opponent_rank;
+SELECT JSON_OBJECT('kind','recipe_known','spell_id',cs.spell)
+FROM acore_characters.characters c
+JOIN acore_characters.character_spell cs ON cs.guid=c.guid AND (cs.specMask & (1 << c.activeTalentGroup)) != 0
+JOIN azeroth_chronicles.recipe_catalogue rc ON rc.spell_id=cs.spell
+WHERE c.name='{name}' AND c.deleteDate IS NULL;
+SELECT JSON_OBJECT('kind','recipe_meta','spell_id',rc.spell_id,'name',rc.spell_name)
+FROM azeroth_chronicles.recipe_catalogue rc
+WHERE EXISTS(
+ SELECT 1 FROM azeroth_chronicles.definition d
+ JOIN azeroth_chronicles.event_filter ef ON ef.definition_id=d.id
+ WHERE d.kind='recipe_collection' AND LOCATE(';',ef.selector)>0
+   AND FIND_IN_SET(rc.spell_id, SUBSTRING_INDEX(ef.selector,';',-1))>0
+);
 SELECT JSON_OBJECT('kind','coverage','first',first_utc,'last',last_utc,'dropped',dropped)
 FROM azeroth_chronicles.coverage_gap ORDER BY boot DESC,seq DESC LIMIT 10;
 COMMIT;"""
@@ -169,6 +183,23 @@ def pvp_criteria(row, discoveries, bg_wins, hk_total, targets):
     return []
 
 
+def recipe_criteria(row, known_recipes, recipe_names):
+    if row.get('rule_kind') != 'recipe_collection':
+        return []
+    ef = row.get('event_filter') or ''
+    if ';' not in ef:
+        return []
+    tail = ef.split(';', 1)[1]
+    spells = [int(x) for x in tail.split(',') if x.isdigit()]
+    if not 1 <= len(spells) <= 10:
+        return []
+    return [dict(label=recipe_names.get(sid) or f'Spell #{sid}',
+                 amount=1 if sid in known_recipes else 0,
+                 goal=1,
+                 done=sid in known_recipes)
+            for sid in spells]
+
+
 def board_rows(rows, realm):
     actor = next((r for r in rows if r['kind']=='character'), None)
     if not actor or actor['realm'] != realm:
@@ -176,6 +207,8 @@ def board_rows(rows, realm):
     discoveries = {}
     bg_wins = {}
     targets = {}
+    known_recipes = set()
+    recipe_names = {}
     hk_total = int(actor.get('totalKills') or 0)
     for r in rows:
         k = r.get('kind')
@@ -187,6 +220,10 @@ def board_rows(rows, realm):
             hk_total = max(hk_total, int(r.get('amount') or 0))
         elif k == 'pvp_target':
             targets.setdefault(r['id'], []).append(r)
+        elif k == 'recipe_known':
+            known_recipes.add(int(r['spell_id']))
+        elif k == 'recipe_meta':
+            recipe_names[int(r['spell_id'])] = r.get('name') or ''
     cards, history = [], []
     for row in rows:
         if row['kind'] != 'card':
@@ -197,6 +234,8 @@ def board_rows(rows, realm):
         if row['locations']:
             row['criteria'] = [dict(label=z['label'], amount=1 if z['visited'] else 0, goal=1, done=bool(z['visited']))
                                for z in row['locations']]
+        elif row.get('rule_kind') == 'recipe_collection':
+            row['criteria'] = recipe_criteria(row, known_recipes, recipe_names)
         else:
             row['criteria'] = pvp_criteria(row, discoveries, bg_wins, hk_total, targets)
         for tier in ('player', 'assisted'):
@@ -207,7 +246,7 @@ def board_rows(rows, realm):
     coverage = [row for row in rows if row['kind']=='coverage']
     return dict(coverage=coverage,character=actor, cards=cards, points=sum(c['credited'] for c in cards),
                 completed=sum(bool(c['player']) for c in cards),
-                history=sorted(history, key=lambda h:h['when'], reverse=True))
+                history=sorted(history, key=lambda h:(h['when'] != 'unknown', str(h['when'])), reverse=True))
 
 
 

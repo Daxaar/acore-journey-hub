@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage achievements · Azeroth Chronicles</title><link rel="icon" href="/emblem.svg">
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=7">
-<script src="/appearance.js"></script><script src="/chronicles-criteria.js" defer></script><script src="/chronicles-manage.js?v=13" defer></script></head>
+<script src="/appearance.js"></script><script src="/chronicles-criteria.js?v=2" defer></script><script src="/chronicles-manage.js?v=14" defer></script></head>
 <body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
 <div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
 <nav class="page-nav" aria-label="Pages">
@@ -187,6 +187,24 @@
 <label>Source object ID <input id="pvp-obj-source" type="number" min="0" max="4294967295" placeholder="0"></label>
 <label>Creature IDs <input id="pvp-obj-entries" inputmode="text" maxlength="703" placeholder="Comma-separated (for boss raid)"></label>
 <label class="event-filter-checkbox"><input id="pvp-obj-flag1" type="checkbox"> Own-bot raid / PvP-flagged</label>
+</span>
+<span id="recipe-filters" hidden>
+<label>Crafting profession <select id="recipe-profession">
+<option value="171">Alchemy</option><option value="164">Blacksmithing</option>
+<option value="185">Cooking</option><option value="333">Enchanting</option>
+<option value="202">Engineering</option><option value="129">First Aid</option>
+<option value="773">Inscription</option><option value="755">Jewelcrafting</option>
+<option value="165">Leatherworking</option><option value="197">Tailoring</option></select></label>
+<label>Source <select id="recipe-source">
+<option value="0">Any source</option><option value="1">Trainer</option>
+<option value="2">Vendor</option><option value="3">Quest</option>
+<option value="4">Discovery</option><option value="5">Automatically learned</option>
+<option value="6">Crafted recipe</option><option value="7">Dungeon drop</option>
+<option value="8">Raid drop</option><option value="9">World drop</option>
+<option value="10">Chest or container</option><option value="11">Pickpocketing</option>
+<option value="12">Skinning</option><option value="13">Scripted interaction</option></select></label>
+<label>Recipe spell IDs <input id="recipe-spells" inputmode="text" maxlength="740" placeholder="Optional, comma-separated (max 100)"></label>
+<small id="recipe-hint" role="status"></small>
 </span>
 </div>
 </fieldset>

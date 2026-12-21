@@ -24,8 +24,41 @@ TYPES = {
     'pvp_match': (0,),
     'pvp_milestone': (0,),
     'pvp_objective': (0,),
+    'recipe_collection': (0,),
     'character_state': (1, 2, 3, 4, 5, 6),
 }
+
+RECIPE_PROFESSIONS = {
+    171: 'Alchemy',
+    164: 'Blacksmithing',
+    185: 'Cooking',
+    333: 'Enchanting',
+    202: 'Engineering',
+    129: 'First Aid',
+    773: 'Inscription',
+    755: 'Jewelcrafting',
+    165: 'Leatherworking',
+    197: 'Tailoring',
+}
+RECIPE_SOURCES = (
+    (0, 'Any source'),
+    (1, 'Trainer'),
+    (2, 'Vendor'),
+    (3, 'Quest'),
+    (4, 'Discovery'),
+    (5, 'Automatically learned'),
+    (6, 'Crafted recipe'),
+    (7, 'Dungeon drop'),
+    (8, 'Raid drop'),
+    (9, 'World drop'),
+    (10, 'Chest or container'),
+    (11, 'Pickpocketing'),
+    (12, 'Skinning'),
+    (13, 'Scripted interaction'),
+)
+RECIPE_SOURCE_NAMES = dict(RECIPE_SOURCES)
+MAX_RECIPE_SPELL_IDS = 100
+MAX_RECIPE_SELECTOR_BYTES = 768
 
 
 CATEGORY_NAMES = {'fish': 'Fishing', 'visit': 'Exploration', 'boss': 'Dungeons', 'quest': 'Progression',
@@ -66,7 +99,98 @@ def display_text(payload, key, limit):
 
 
 PVP_EVENTS = {'pvp_kill', 'pvp_duel', 'pvp_match', 'pvp_milestone', 'pvp_objective'}
-FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct'} | PVP_EVENTS
+FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct', 'recipe_collection'} | PVP_EVENTS
+
+
+def recipe_source_labels(mask):
+    labels = [name for code, name in RECIPE_SOURCES if code > 0 and (mask & (1 << (code - 1)))]
+    return ', '.join(labels) if labels else 'no verified source'
+
+
+def _catalogue_entry(recipe_catalogue, spell_id):
+    entry = recipe_catalogue.get(spell_id)
+    if entry is None:
+        entry = recipe_catalogue.get(str(spell_id))
+    if entry is None:
+        return None
+    if isinstance(entry, dict):
+        return int(entry['skill']), int(entry['mask'])
+    return int(entry[0]), int(entry[1])
+
+
+def recipe_selector(payload, goal, recipe_catalogue=None):
+    selector = payload.get('event_filter')
+    if not isinstance(selector, str) or not selector:
+        raise ValueError('Choose a crafting profession and source filter.')
+    if len(selector.encode('utf-8')) > MAX_RECIPE_SELECTOR_BYTES:
+        raise ValueError(f'Recipe filter exceeds the {MAX_RECIPE_SELECTOR_BYTES}-byte server limit.')
+    head, sep, tail = selector.partition(';')
+    if not re.fullmatch(r'[0-9]{1,10},[0-9]{1,10}', head):
+        raise ValueError('Choose a valid crafting profession and recipe source.')
+    skill_id, source_code = map(int, head.split(','))
+    if skill_id not in RECIPE_PROFESSIONS:
+        raise ValueError('Choose a supported crafting profession (gathering professions are excluded).')
+    if source_code not in RECIPE_SOURCE_NAMES:
+        raise ValueError('Choose an approved recipe source filter.')
+    spells = []
+    if sep:
+        if not tail or not re.fullmatch(r'[0-9]{1,10}(?:,[0-9]{1,10})*', tail):
+            raise ValueError('Enter comma-separated numeric recipe spell IDs.')
+        raw_spells = list(map(int, tail.split(',')))
+        if 0 in raw_spells or any(v > 4_294_967_295 for v in raw_spells):
+            raise ValueError('Recipe spell IDs must be valid positive integers.')
+        seen = set()
+        dupes = []
+        for sid in raw_spells:
+            if sid in seen and sid not in dupes:
+                dupes.append(sid)
+            seen.add(sid)
+        if dupes:
+            raise ValueError('Duplicate recipe spell IDs are not allowed: ' + ', '.join(map(str, dupes)) + '.')
+        if len(raw_spells) > MAX_RECIPE_SPELL_IDS:
+            raise ValueError(f'Enter at most {MAX_RECIPE_SPELL_IDS} recipe spell IDs.')
+        spells = sorted(raw_spells)
+        if goal > len(spells):
+            raise ValueError(f'Goal ({goal}) exceeds the {len(spells)} distinct recipe spell IDs supplied.')
+    canonical = f'{skill_id},{source_code}' + (';' + ','.join(map(str, spells)) if spells else '')
+    if len(canonical.encode('utf-8')) > MAX_RECIPE_SELECTOR_BYTES:
+        raise ValueError(f'Recipe filter exceeds the {MAX_RECIPE_SELECTOR_BYTES}-byte server limit.')
+    if recipe_catalogue is not None:
+        if not recipe_catalogue:
+            raise ValueError('Realm recipe catalogue is unavailable. Populate recipe_catalogue first.')
+        source_bit = (1 << (source_code - 1)) if source_code > 0 else 0
+        if spells:
+            mismatches = []
+            for sid in spells:
+                info = _catalogue_entry(recipe_catalogue, sid)
+                if info is None:
+                    mismatches.append(f'{sid} (unknown or non-crafting spell)')
+                    continue
+                entry_skill, entry_mask = info
+                if entry_skill != skill_id:
+                    actual = RECIPE_PROFESSIONS.get(entry_skill, f'skill #{entry_skill}')
+                    mismatches.append(f'{sid} (belongs to {actual}, not {RECIPE_PROFESSIONS[skill_id]})')
+                    continue
+                if source_bit and not (entry_mask & source_bit):
+                    mismatches.append(
+                        f'{sid} (not available from {RECIPE_SOURCE_NAMES[source_code]}; '
+                        f'available via {recipe_source_labels(entry_mask)})'
+                    )
+            if mismatches:
+                raise ValueError('Mismatched recipe spell IDs: ' + '; '.join(mismatches) + '.')
+        else:
+            eligible = 0
+            for raw_entry in recipe_catalogue.values():
+                entry_skill = int(raw_entry['skill']) if isinstance(raw_entry, dict) else int(raw_entry[0])
+                entry_mask = int(raw_entry['mask']) if isinstance(raw_entry, dict) else int(raw_entry[1])
+                if entry_skill == skill_id and (not source_bit or (entry_mask & source_bit)):
+                    eligible += 1
+            if goal > eligible:
+                raise ValueError(
+                    f'Goal ({goal}) exceeds the {eligible} eligible {RECIPE_PROFESSIONS[skill_id]} '
+                    f'recipes for {RECIPE_SOURCE_NAMES[source_code]} on this realm.'
+                )
+    return canonical
 
 
 def pvp_selector(payload, kind, goal):
@@ -157,9 +281,11 @@ def pvp_selector(payload, kind, goal):
     return ','.join(map(str, fields))
 
 
-def event_selector(payload, kind, goal):
+def event_selector(payload, kind, goal, recipe_catalogue=None):
     if kind in PVP_EVENTS:
         return pvp_selector(payload, kind, goal)
+    if kind == 'recipe_collection':
+        return recipe_selector(payload, goal, recipe_catalogue=recipe_catalogue)
     selector = payload.get('event_filter')
     if not isinstance(selector, str) or len(selector) > 768:
         raise ValueError('Choose valid zone, creature or fish filters.')
@@ -203,7 +329,7 @@ PROGRESS_EXISTS_SQL = (
 )
 
 
-def validate_rule(payload, allow_legacy=False):
+def validate_rule(payload, allow_legacy=False, recipe_catalogue=None):
     kind = payload.get('kind')
     if allow_legacy and kind in ('visit', 'boss'):
         if payload.get('event_filter'):
@@ -220,7 +346,7 @@ def validate_rule(payload, allow_legacy=False):
     if kind == 'fish_window' and target//1440 == target%1440:
         raise ValueError('Choose different start and end times.')
     caps = {'fish_zones': 200, 'fish_species': 200, 'fish': 65535, 'fish_window': 65535,
-            'fish_junk': 65535, 'fish_filtered': 65535, 'hunt_distinct': 500}
+            'fish_junk': 65535, 'fish_filtered': 65535, 'hunt_distinct': 500, 'recipe_collection': 5000}
     cap = caps.get(kind, 1_000_000)
     if kind == 'character_state':
         cap = {1: 80, 5: 450}.get(target, cap)
@@ -230,11 +356,11 @@ def validate_rule(payload, allow_legacy=False):
     if kind in FILTERED_EVENTS:
         if allow_legacy and kind == 'fish_filtered' and payload.get('event_filter') in (None, ''):
             return rule
-        rule['event_filter'] = event_selector(payload, kind, goal)
+        rule['event_filter'] = event_selector(payload, kind, goal, recipe_catalogue=recipe_catalogue)
     return rule
 
 
-def validated(payload):
+def validated(payload, recipe_catalogue=None):
     action = payload.get('action')
     if action == 'reorder':
         return reorder_request(payload)
@@ -250,7 +376,7 @@ def validated(payload):
             raise ValueError('Use an in-game icon texture name.')
     if action == 'edit' and 'expected_revision' in payload:
         item['expected_revision'] = bounded(payload, 'expected_revision', 1, 65534)
-        item.update(validate_rule(payload, allow_legacy=True))
+        item.update(validate_rule(payload, allow_legacy=True, recipe_catalogue=recipe_catalogue))
     if action == 'duplicate':
         item.update(goal=bounded(payload, 'goal', 1, 1_000_000),
                     points=bounded(payload, 'points', 0, 250),
@@ -261,8 +387,16 @@ def validated(payload):
         if payload.get('objective') not in (None, ''):
             item['objective'] = display_text(payload, 'objective', 220)
     if action == 'create':
-        item.update(validate_rule(payload, allow_legacy=False))
+        item.update(validate_rule(payload, allow_legacy=False, recipe_catalogue=recipe_catalogue))
     return item
+
+
+def read_recipe_catalogue(reader=read_inventory_sql):
+    rows = reader(PREFIX + """
+SELECT JSON_OBJECT('row','recipe','id',spell_id,'skill',skill_id,'mask',source_mask)
+FROM azeroth_chronicles.recipe_catalogue ORDER BY spell_id;
+COMMIT;""")
+    return {str(r['id']): [int(r['skill']), int(r['mask'])] for r in rows if r.get('row') == 'recipe'}
 
 
 def read_catalogue(reader=read_inventory_sql):
@@ -286,11 +420,15 @@ WHERE status='pending' OR id IN (SELECT id FROM (
  SELECT id FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 64
 ) recent)
 ORDER BY id DESC;
+SELECT JSON_OBJECT('row','recipe','id',spell_id,'skill',skill_id,'mask',source_mask)
+FROM azeroth_chronicles.recipe_catalogue ORDER BY spell_id;
 COMMIT;""")
     if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):
         raise DatabaseError('Chronicles editor realm mismatch.')
+    recipe_catalogue = {str(r['id']): [int(r['skill']), int(r['mask'])] for r in rows if r.get('row') == 'recipe'}
     return {'realm': realm, 'definitions': [r for r in rows if r.get('row') == 'definition'],
             'requests': [r for r in rows if r.get('row') == 'request'],
+            'recipeCatalogue': recipe_catalogue,
             'canPublish': bool((os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER') or
                                 os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DEFAULTS')))}
 
@@ -321,9 +459,14 @@ def sql_value(value):
     return str(value) if type(value) is int else "CONVERT(0x"+value.encode().hex()+" USING utf8mb4)"
 
 
-def submit(payload, run=subprocess.run):
+def submit(payload, run=subprocess.run, recipe_catalogue=None, reader=read_inventory_sql):
     batch = isinstance(payload, list)
-    items = [validated(item) for item in (payload if batch else [payload])]
+    raw_items = payload if batch else [payload]
+    needs_recipes = any(isinstance(item, dict) and item.get('kind') == 'recipe_collection' for item in raw_items)
+    if needs_recipes and recipe_catalogue is None:
+        recipe_catalogue = read_recipe_catalogue(reader)
+    items = [validated(item, recipe_catalogue=recipe_catalogue if item.get('kind') == 'recipe_collection' else None)
+             for item in raw_items]
     realm = realm_id()
     if not realm:
         raise DatabaseError('The local Chronicles catalogue writer is unavailable.')

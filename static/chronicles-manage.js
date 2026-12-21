@@ -16,6 +16,7 @@
     pvp_match:['Battlegrounds, arenas & Wintergrasp',[]],
     pvp_milestone:['PvP milestone (HKs + BG wins)',[]],
     pvp_objective:['World PvP objectives, loot & raids',[]],
+    recipe_collection:['Crafting Recipe Collection',[]],
     character_state:['Saved character progress',[[1,'Level'],[2,'Gold held'],[3,'Played days'],[4,'Distinct quests'],[5,'Lowest base Fishing, Cooking and First Aid skill'],[6,'Lifetime honorable kills']]]
   };
   const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',hunt:'Combat & Hunting',pvp:'PvP',quest:'Progression',
@@ -28,7 +29,7 @@
   let progressCheckSeq=0, progressLoading=false, progressError="";
   let token='', definitions=[], canPublish=false;
   const correctionTypes = new Set([...Object.keys(types).filter(k=>k!=='pvp_milestone'),'fish_filtered']);
-  const {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask} =
+  const {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint} =
     chroniclesCriteria($,isFullEdit);
   $('event-zone').onchange=()=>fields();
   function chosen(){return definitions.find(item=>String(item.id)===$('definition').value);}
@@ -320,6 +321,7 @@
     if(achievement.retired)return achievement.archived?'archived':'withheld';
     if(achievement.kind.startsWith('hunt_'))return 'hunt';
     if(achievement.kind.startsWith('pvp_'))return 'pvp';
+    if(achievement.kind==='recipe_collection')return 'professions';
     if(achievement.kind==='visit'||achievement.kind==='boss')return achievement.kind;
     if(achievement.kind==='character_state'){
       if(achievement.target===2)return 'economy';
@@ -562,6 +564,7 @@
     try{
       const data=await request('/api/chronicles/manage');
       definitions=data.definitions;
+      setRecipeCatalogue(data.recipeCatalogue);
       showPublication(data);
       pendingOrders=new Map(data.requests.filter(item=>item.action==='reorder'&&item.status==='pending')
         .map(item=>[item.category,(item.ordering.split(':')[1]||'').split(',').map(Number)]));
@@ -698,6 +701,10 @@
   $('pvp-class-any').onclick=()=>{setKillClassMask(0);$('pvp-flag-distinct-class').checked=false;};
   $('pvp-class-classic').onclick=()=>setKillClassMask(1503);
   $('pvp-class-all').onclick=()=>setKillClassMask(1535);
+  $('recipe-profession').addEventListener('change',()=>updateRecipeHint(false));
+  $('recipe-source').addEventListener('change',()=>updateRecipeHint(false));
+  $('recipe-spells').addEventListener('input',()=>updateRecipeHint(true));
+  $('goal').addEventListener('input',()=>updateRecipeHint(false));
   $('catalogue-create').onclick=()=>{
     $('action').value='create';
     for(const key of ['title','objective','display-order'])$(key).value='';

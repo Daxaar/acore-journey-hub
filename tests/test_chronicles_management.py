@@ -253,5 +253,101 @@ class ChronicleManagementTests(unittest.TestCase):
         blocked = chronicles_sync.plan({'definitions': [base_a2], 'requests': []}, {'definitions': [base_a3_busy]})
         self.assertIn('character progress', blocked[0]['error'])
 
+    def test_recipe_collection_validation_and_a3_sync(self):
+        import chronicles_sync
+        base = dict(action='create', title='Vendor Smithing', objective='Learn vendor recipes.',
+                    icon='INV_Scroll_03', minutes=0, kind='recipe_collection', target=0, points=15)
+        # Realm A2 catalogue: 3449 Alch Vendor, 6692 Tailoring World-drop only, 6704 LW Vendor+World-drop,
+        # 2153 LW Trainer, 17553 BS Trainer (Vendor on A3), 53857 BS Vendor (no source on A3),
+        # 7001/7002/7003 BS Vendor on both realms.
+        a2_cat = {
+            '3449': [171, 2],
+            '6692': [197, 256],
+            '6704': [165, 2 | 256],
+            '2153': [165, 1],
+            '17553': [164, 1],
+            '53857': [164, 2],
+            '7001': [164, 2],
+            '7002': [164, 2 | 256],
+            '7003': [164, 256],
+        }
+        a3_cat = {
+            '3449': [171, 2],
+            '6692': [197, 256],
+            '6704': [165, 2 | 256],
+            '2153': [165, 1],
+            '17553': [164, 2],    # Vendor on A3, Trainer on A2
+            '53857': [164, 0],    # No verified source on A3
+            '7001': [164, 2],
+            '7002': [164, 2 | 256],
+            '7003': [164, 256],
+        }
+        # Valid explicit list with smaller goal and multi-source (vendor+drop) spell accepted
+        ok_explicit = management.validated({**base, 'goal': 1, 'event_filter': '164,2;7002,7001'}, recipe_catalogue=a2_cat)
+        self.assertEqual(ok_explicit['event_filter'], '164,2;7001,7002')  # canonical sorted order
+        # Valid open-ended filtered count (3 vendor BS recipes on A2: 53857, 7001, 7002)
+        ok_open = management.validated({**base, 'goal': 3, 'event_filter': '164,2'}, recipe_catalogue=a2_cat)
+        self.assertEqual(ok_open['event_filter'], '164,2')
+        # Gathering professions (Skinning 393, Mining 186, Herbalism 182, Fishing 356) must be rejected
+        for gathering in (182, 186, 393, 356):
+            with self.assertRaises(ValueError):
+                management.validated({**base, 'goal': 1, 'event_filter': f'{gathering},0'}, recipe_catalogue=a2_cat)
+        # Drop-only ID (7003) under Vendor must be rejected even when 2 other IDs satisfy goal=2
+        with self.assertRaisesRegex(ValueError, '7003.*Vendor'):
+            management.validated({**base, 'goal': 2, 'event_filter': '164,2;7001,7002,7003'}, recipe_catalogue=a2_cat)
+        # Every mismatched ID (unknown + wrong profession + wrong source) must be reported together
+        with self.assertRaises(ValueError) as ctx:
+            management.validated({**base, 'goal': 1, 'event_filter': '164,2;99999,3449,7003'}, recipe_catalogue=a2_cat)
+        msg = str(ctx.exception)
+        self.assertIn('99999', msg)
+        self.assertIn('3449', msg)
+        self.assertIn('7003', msg)
+        # Duplicates, impossible goals, >100 IDs, and >768-byte selectors must be rejected
+        with self.assertRaisesRegex(ValueError, 'Duplicate.*7001'):
+            management.validated({**base, 'goal': 1, 'event_filter': '164,2;7001,7001'}, recipe_catalogue=a2_cat)
+        with self.assertRaisesRegex(ValueError, 'exceeds'):
+            management.validated({**base, 'goal': 3, 'event_filter': '164,2;7001,7002'}, recipe_catalogue=a2_cat)
+        with self.assertRaisesRegex(ValueError, 'exceeds.*3 eligible'):
+            management.validated({**base, 'goal': 4, 'event_filter': '164,2'}, recipe_catalogue=a2_cat)
+        with self.assertRaisesRegex(ValueError, 'at most 100'):
+            many = ','.join(str(10000 + i) for i in range(101))
+            management.validated({**base, 'goal': 1, 'event_filter': f'164,0;{many}'})
+        with self.assertRaisesRegex(ValueError, '768-byte'):
+            long_ids = ','.join(str(100000000 + i) for i in range(90))
+            management.validated({**base, 'goal': 1, 'event_filter': f'164,0;{long_ids}'})
+
+        # A2 -> A3 sync: 7001+7002 passes on A3, while 53857 (Vendor on A2, no source on A3) is rejected during Review!
+        a2_defs = [
+            dict(id=1, revision=1, title='Gone Fishing', objective='Catch a fish.', kind='fish', target=0,
+                 goal=1, points=5, icon='INV_Misc_Fish_02', minutes=5, display_order=0, event_filter='', retired=False),
+            dict(id=2, revision=1, title='Shared Vendor BS', objective='Learn 2 vendor BS recipes.',
+                 kind='recipe_collection', target=0, goal=2, points=15, icon='INV_Scroll_03', minutes=0,
+                 display_order=0, event_filter='164,2;7001,7002', retired=False),
+            dict(id=3, revision=1, title='A2 Only Vendor BS', objective='Learn 53857.',
+                 kind='recipe_collection', target=0, goal=1, points=10, icon='INV_Scroll_03', minutes=0,
+                 display_order=0, event_filter='164,2;53857', retired=False),
+        ]
+        target = {'definitions': [a2_defs[0]], 'requests': [], 'recipeCatalogue': a3_cat}
+        changes = chronicles_sync.plan({'definitions': a2_defs, 'requests': []}, target)
+        self.assertEqual([c['id'] for c in changes], [2, 3])
+        self.assertEqual(changes[0]['error'], '')
+        self.assertIn('53857', changes[1]['error'])
+        self.assertEqual(chronicles_sync.category(a2_defs[1]), 'professions')
+
+        # A3 incoming() receiver must independently reject mismatched A3 recipe sync payloads
+        with patch.dict('os.environ', {'JOURNEY_HUB_CHRONICLES_REALM': '3'}), \
+                patch.object(chronicles_sync, 'read_catalogue', return_value={**target, 'realm': 3}), \
+                patch.object(chronicles_sync, 'submit', return_value={'ok': True}) as mock_submit:
+            bad_payload = dict(target=chronicles_sync.catalogue_version({**target, 'realm': 3}),
+                               actions=changes[1]['actions'])
+            with self.assertRaisesRegex(ValueError, '53857'):
+                chronicles_sync.incoming(bad_payload)
+            mock_submit.assert_not_called()
+            good_payload = dict(target=chronicles_sync.catalogue_version({**target, 'realm': 3}),
+                                actions=changes[0]['actions'])
+            self.assertEqual(chronicles_sync.incoming(good_payload), {'ok': True})
+            mock_submit.assert_called_once()
+
+
 
 

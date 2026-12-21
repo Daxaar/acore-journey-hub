@@ -106,3 +106,36 @@ class ChronicleReadTelemetryTests(unittest.TestCase):
         self.assertEqual([(c['label'], c['done']) for c in cloth_crit],
                          [('Priest', True), ('Death Knight', True), ('Mage', False), ('Warlock', False)])
 
+    def test_recipe_collection_checklist_cap_and_unknown_date(self):
+        import chronicles
+        eleven = ','.join(str(7001 + i) for i in range(11))
+        rows = [
+            dict(kind='character', guid=1, name='Wix', realm=2, zone=33, level=60, totalKills=0, running=True),
+            dict(kind='card', id=210, rule_kind='recipe_collection', event_filter='164,2;7001,7002',
+                 type='professions', title='Two Vendor Smithing', text='Learn 2 recipes.', icon='INV_Scroll_03',
+                 goal=2, target=0, minutes=0, points=15, amount=2, player='unknown', assisted=None,
+                 credited=15, available=1, retired=False),
+            dict(kind='card', id=211, rule_kind='recipe_collection', event_filter=f'164,2;{eleven}',
+                 type='professions', title='Eleven Vendor Smithing', text='Learn 11 recipes.', icon='INV_Scroll_03',
+                 goal=11, target=0, minutes=0, points=20, amount=1, player=None, assisted=None,
+                 credited=0, available=1, retired=False),
+            dict(kind='card', id=212, rule_kind='fish', event_filter='', type='fish', title='Dated Fish',
+                 text='Catch 1 fish.', icon='INV_Misc_Fish_02', goal=1, target=0, minutes=0, points=5,
+                 amount=1, player='2026-12-21 10:00:00', assisted=None, credited=5, available=1, retired=False),
+            dict(kind='recipe_known', spell_id=7001),
+            dict(kind='recipe_meta', spell_id=7001, name='Iron Forge 1'),
+            dict(kind='recipe_meta', spell_id=7002, name='Iron Forge 2'),
+        ]
+        board = chronicles.board_rows(rows, 2)
+        self.assertEqual((board['points'], board['completed']), (20, 2))
+        # Dated award sorts before unknown-date retrospective award in history
+        self.assertEqual([(h['title'], h['when']) for h in board['history']],
+                         [('Dated Fish', '2026-12-21 10:00:00'), ('Two Vendor Smithing', 'unknown')])
+        by_id = {c['id']: c for c in board['cards']}
+        # <= 10 explicit spells -> expandable checklist with learned/missing states
+        self.assertEqual([(c['label'], c['done']) for c in by_id[210]['criteria']],
+                         [('Iron Forge 1', True), ('Iron Forge 2', False)])
+        # > 10 explicit spells -> X / N only (no expandable checklist)
+        self.assertEqual(by_id[211]['criteria'], [])
+
+

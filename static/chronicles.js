@@ -56,8 +56,8 @@
     const tags=[];
     tags.push(categories[a.type]||'Other');
     if(a.minutes)tags.push('~'+a.minutes+' min');
-    if(a.player)tags.push('Earned '+String(a.player).slice(0,10));
-    if(a.assisted)tags.push('Assisted '+String(a.assisted).slice(0,10));
+    if(a.player)tags.push(a.player==='unknown'?'Earned (date unknown)':'Earned '+String(a.player).slice(0,10));
+    if(a.assisted)tags.push(a.assisted==='unknown'?'Assisted (date unknown)':'Assisted '+String(a.assisted).slice(0,10));
     if(a.retired)tags.push('Archived');
     else if(!a.available&&!a.player&&!a.assisted)tags.push('Unavailable');
     node(name,'small',tags.join(' · '),'achievement-tags');
@@ -132,7 +132,7 @@
       if(!data.history.length)node(history,'li','No awards recorded yet.');
       for(const h of data.history){
         const li=node(history,'li');
-        node(li,'time',String(h.when).slice(0,19)+' UTC');
+        node(li,'time',h.when==='unknown'?'Date unknown':String(h.when).slice(0,19)+' UTC');
         node(li,'strong',h.title);
         node(li,'span',h.tier+(h.points?'  +'+h.points:''),h.tier==='Assisted'?'assist':'');
       }

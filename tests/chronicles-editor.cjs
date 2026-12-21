@@ -37,7 +37,9 @@ async function test(){
   field('pvp-kill-classes').querySelectorAll=()=>boxes;
   field('event-zone').options=[{value:'0'}];
   for(const [kind,goal,encoded,valid] of require('./chronicles-selectors.json').concat([
-    ['hunt_count',3,'33,1,1,0,10,20;1,20,3,18',true],['fish_filtered',1,'38,0,0,123',true]
+    ['hunt_count',3,'33,1,1,0,10,20;1,20,3,18',true],['fish_filtered',1,'38,0,0,123',true],
+    ['recipe_collection',2,'164,2;7001,7002',true],['recipe_collection',1,'165,0',true],
+    ['recipe_collection',3,'164,2;7001,7002',false],['recipe_collection',1,'186,0',false]
   ])){
     controls.resetEventFilters(kind);
     const roundTrip=()=>{

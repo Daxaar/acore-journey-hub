@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from chronicles import realm_id
-from chronicles_management import read_catalogue, submit, validated
+from chronicles_management import read_catalogue, recipe_selector, submit, validated
 from mysql_access import DatabaseError
 
 PATH = '/api/chronicles/sync'
@@ -99,6 +99,7 @@ def remote(url, path, payload=None, token=None):
 
 def plan(source, target):
     current = {row['id']: row for row in target['definitions']}
+    target_recipes = target.get('recipeCatalogue') if 'recipeCatalogue' in target else None
     copies = {item['definition_id']: item['result'] for item in source['requests']
               if item['action'] == 'duplicate' and item['status'] == 'applied'}
     next_id = max(current, default=0) + 1
@@ -172,11 +173,20 @@ def plan(source, target):
             details.append('Archive' if row['retired'] else 'Restore')
             actions.append(dict(action=action, definition_id=id_))
         if actions or error:
-            try:
-                for action in actions:
-                    validated(action)
-            except ValueError as exc:
-                error = str(exc)
+            if not error:
+                try:
+                    for action in actions:
+                        act_kind = action.get('kind')
+                        if act_kind == 'recipe_collection':
+                            validated(action, recipe_catalogue=target_recipes)
+                        else:
+                            validated(action)
+                            if (action['action'] in ('requirement', 'duplicate')
+                                    and row['kind'] == 'recipe_collection' and target_recipes is not None):
+                                recipe_selector({'event_filter': row.get('event_filter', '')},
+                                                action['goal'], recipe_catalogue=target_recipes)
+                except ValueError as exc:
+                    error = str(exc)
             changes.append(dict(id=id_, title=row['title'], details=details, actions=actions, error=error,
                                 new=previous is None))
     return changes
@@ -186,6 +196,8 @@ def category(row):
     if row['retired']:
         return 'archived' if row.get('archived') else None
     kind = row['kind']
+    if kind == 'recipe_collection':
+        return 'professions'
     if kind == 'character_state':
         return {2: 'economy', 5: 'professions', 6: 'pvp'}.get(row['target'], 'quest')
     if kind.startswith(('hunt_', 'pvp_')):
@@ -323,4 +335,19 @@ def incoming(payload):
         if not isinstance(actions, list) or not 1 <= len(actions) <= 128 or any(
                 not isinstance(action, dict) for action in actions):
             raise ValueError('Send up to 128 catalogue requests.')
+        target_defs = {row['id']: row for row in target['definitions']}
+        target_recipes = target.get('recipeCatalogue') if 'recipeCatalogue' in target else None
+        for action in actions:
+            act_kind = action.get('kind')
+            if act_kind == 'recipe_collection':
+                validated(action, recipe_catalogue=target_recipes if target_recipes is not None else {})
+            elif action.get('action') in ('requirement', 'duplicate'):
+                ref = target_defs.get(action.get('definition_id'))
+                if ref and ref.get('kind') == 'recipe_collection':
+                    validated(action)
+                    recipe_selector({'event_filter': ref.get('event_filter', '')},
+                                    action['goal'],
+                                    recipe_catalogue=target_recipes if target_recipes is not None else {})
+        if any(action.get('kind') == 'recipe_collection' for action in actions):
+            return submit(actions, recipe_catalogue=target_recipes if target_recipes is not None else {})
         return submit(actions)
