@@ -159,6 +159,11 @@
     const review=document.createElement('button');
     review.type='button';
     review.textContent='Review changes';
+    const allLabel=document.createElement('label');
+    const selectAll=document.createElement('input');
+    selectAll.type='checkbox';
+    allLabel.append(selectAll,document.createTextNode(' Select all'));
+    allLabel.hidden=true;
     const list=document.createElement('div');
     const message=document.createElement('p');
     message.setAttribute('role','status');
@@ -167,12 +172,17 @@
     send.textContent='Sync to A3';
     const orderNote=document.createElement('p');
     send.hidden=true;
-    section.append(heading,review,orderNote,message,list,send);
+    section.append(heading,review,orderNote,message,allLabel,list,send);
     $('manage-content').prepend(section);
     let snapshot;
+    const selectable=()=>list.querySelectorAll('input:enabled');
     const selected=()=>Array.from(list.querySelectorAll('input:checked'),box=>Number(box.value));
     function checkSelection(){
       const ids=new Set(selected());
+      const available=selectable().length;
+      allLabel.hidden=!available;
+      selectAll.checked=available>0&&ids.size===available;
+      selectAll.indeterminate=ids.size>0&&ids.size<available;
       const rows=snapshot.changes.filter(change=>ids.has(change.id));
       const count=rows.reduce((n,row)=>n+row.actions.length,snapshot.orders.length);
       // The A2 encoder separates adjacent actions with a comma and space.
@@ -183,10 +193,15 @@
       send.disabled=review.disabled||snapshot.pending||!count||over;
       return !send.disabled;
     }
+    selectAll.addEventListener('change',()=>{
+      for(const box of selectable())box.checked=selectAll.checked;
+      checkSelection();
+    });
     list.addEventListener('change',checkSelection);
     async function refresh(){
       review.disabled=true;
       send.hidden=true;
+      allLabel.hidden=true;
       list.replaceChildren();
       orderNote.textContent='';
       try {
