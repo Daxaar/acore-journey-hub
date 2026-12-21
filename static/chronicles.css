@@ -69,7 +69,9 @@
 #event-filters .event-filter-grid{
  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 13rem),1fr));gap:.75rem 1rem
 }
-#event-filters #hunt-filters,#event-filters #pvp-kill-filters,#event-filters #pvp-duel-filters,#event-filters #pvp-match-filters,#event-filters #pvp-milestone-filters,#event-filters #pvp-objective-filters{display:contents}
+#event-filters #hunt-filters,#event-filters #pvp-kill-filters,#event-filters #pvp-duel-filters,#event-filters #pvp-match-filters,#event-filters #pvp-milestone-filters,#event-filters #pvp-objective-filters,#event-filters #recipe-filters{display:contents}
+#event-filters .recipe-spells-field{grid-column:span 2}
+#event-filters #recipe-hint{grid-column:1/-1}
 #event-filters :is(input,select){width:100%;max-width:none;min-width:0;box-sizing:border-box}
 #event-filters input[type=checkbox]{width:auto;flex:none;margin:0;accent-color:var(--chron-gold)}
 #event-filters .event-filter-checkbox{flex-direction:row;align-items:center;align-self:center}

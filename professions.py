@@ -5,6 +5,7 @@ from pathlib import Path
 import threading
 import time
 from armory import read_inventory_sql, ITEM_TOOLTIP_FIELDS
+from chronicles_management import RECIPE_SOURCES, RECIPE_SOURCE_NAMES, recipe_source_codes, recipe_source_label_list
 from mysql_access import name_filter,DatabaseError
 from item_tooltips import load_metadata
 from spell_tooltips import enrich_item,spell_text
@@ -122,6 +123,25 @@ def difficulty(value,ability,learned):
     return 'orange'
 
 
+def recipe_group(outputs):
+    if not outputs:
+        return 'Other'
+    out = outputs[0]
+    if out.get('class') == 2:
+        return WEAPONS.get(out.get('subclass'), 'Weapons')
+    if out.get('class') == 4:
+        return ARMOR.get(out.get('subclass'), 'Armor')
+    if out.get('class') == 0:
+        return 'Other' if out.get('subclass') == 8 else 'Consumables'
+    if out.get('class') == 7:
+        return 'Materials & parts'
+    return 'Other'
+
+
+def recipe_sort_key(recipe):
+    return (recipe['group'] != 'Other', recipe['group'], recipe['required_skill'], recipe['name'].casefold(), recipe['id'])
+
+
 def recipe_records(rows,metadata,character,skill_id,tooltip_data=None):
     tooltip_data=tooltip_data or {}
     skill=next((s for s in character['skills'] if s['id']==skill_id),None);value=skill['value'] if skill else 0
@@ -146,13 +166,7 @@ def recipe_records(rows,metadata,character,skill_id,tooltip_data=None):
         for entry,n in record['reagents']:requirements[entry]=requirements.get(entry,0)+n
         reagents=[{**item(entry),'required':n,'owned':counts.get(entry,0)} for entry,n in requirements.items()]
         outputs=[{**item(o['id']),'minimum':o['minimum'],'maximum':o['maximum']} for o in record.get('outputs',[])]
-        group='Other'
-        if outputs:
-            out=outputs[0]
-            if out.get('class')==2:group=WEAPONS.get(out.get('subclass'),'Weapons')
-            elif out.get('class')==4:group=ARMOR.get(out.get('subclass'),'Armor')
-            elif out.get('class')==0:group='Other' if out.get('subclass')==8 else 'Consumables'
-            elif out.get('class')==7:group='Materials & parts'
+        group=recipe_group(outputs)
         material_count=min((r['owned']//r['required'] for r in reagents),default=None)
         recipes.append({'id':record['id'],'name':record['name'],'rank':record.get('rank',''),'description':record.get('description') or '',
                         'status':status,'learning_source':'Saved spellbook' if explicit else 'Granted by saved skill' if automatic else '', 'required_skill':ability['required'],'restricted':not bool(matches),'difficulty':difficulty(value,ability,learned),
@@ -164,16 +178,219 @@ def recipe_records(rows,metadata,character,skill_id,tooltip_data=None):
                         'cast_time_ms':tooltip_data.get('casts',{}).get(str(tooltip_data.get('spells',{}).get(str(record['id']),{}).get('cast'))),
                         'tooltip_description':spell_text(record['id'],tooltip_data)[0],
                         'base':record.get('base',[])})
-    recipes.sort(key=lambda r:(r['group']!='Other',r['group'],r['required_skill'],r['name'].casefold(),r['id']))
+    recipes.sort(key=recipe_sort_key)
+    return recipes
+
+
+def catalogue_recipes(metadata,skill_id,tooltip_data=None,recipe_catalogue=None,source_code=None,query=None,group=None,slot=None,quality=None):
+    """Build character-independent, categorised profession recipes from cached metadata."""
+    tooltip_data=tooltip_data or {}
+    if source_code is not None:
+        if type(source_code) is not int or source_code not in RECIPE_SOURCE_NAMES:
+            raise ValueError('Choose a valid recipe source code (0-13).')
+        if recipe_catalogue is None:
+            raise DatabaseError('Chronicles recipe catalogue is unavailable on this realm.')
+    if slot is not None and (type(slot) is not int or not 0<=slot<=28):
+        raise ValueError('Choose a valid equipment slot (0-28).')
+    if quality is not None and (type(quality) is not int or not 0<=quality<=7):
+        raise ValueError('Choose a valid item quality (0-7).')
+    if query is not None:
+        if not isinstance(query,str) or len(query)>100:
+            raise ValueError('Search text must be at most 100 characters.')
+        query=query.strip()
+    if group is not None:
+        if not isinstance(group,str) or len(group)>80:
+            raise ValueError('Category name must be at most 80 characters.')
+        group=group.strip()
+    items=metadata.get('items',{})
+    raw_recipes=metadata.get('recipes',{}).get(str(skill_id),{})
+    details={}
+    def item(entry):
+        if entry not in details:
+            details[entry]=enrich_item(dict(items.get(str(entry),{'id':entry,'name':f'Item #{entry}','icon':None})),tooltip_data)
+        return details[entry]
+
+    def build_entry(record,cat_entry):
+        abilities=record.get('abilities') or [{'required':0}]
+        required=min(a.get('required',0) for a in abilities)
+        requirements={}
+        for entry,n in record.get('reagents',[]):
+            requirements[entry]=requirements.get(entry,0)+n
+        reagents=[{**item(entry),'required':n} for entry,n in requirements.items()]
+        outputs=[{**item(o['id']),'minimum':o['minimum'],'maximum':o['maximum']} for o in record.get('outputs',[])]
+        grp=recipe_group(outputs)
+        mask=int(cat_entry['mask']) if cat_entry is not None else (0 if recipe_catalogue is not None else None)
+        eligible=(cat_entry is not None) if recipe_catalogue is not None else None
+        return {
+            'id':record['id'],
+            'spell_id':record['id'],
+            'name':record['name'],
+            'rank':record.get('rank',''),
+            'description':record.get('description') or '',
+            'group':grp,
+            'required_skill':required,
+            'icon':outputs[0].get('icon') if outputs else record.get('icon'),
+            'outputs':outputs,
+            'reagents':reagents,
+            'tools':[item(i) for i in record.get('tools',[])],
+            'tool_categories':[metadata.get('tool_categories',{}).get(str(i),f'Tool category #{i}') for i in record.get('tool_categories',[])],
+            'focus':metadata.get('focuses',{}).get(str(record.get('focus')),f"Workstation #{record['focus']}" if record.get('focus') else ''),
+            'cast_time_ms':tooltip_data.get('casts',{}).get(str(tooltip_data.get('spells',{}).get(str(record['id']),{}).get('cast'))),
+            'tooltip_description':spell_text(record['id'],tooltip_data)[0],
+            'base':record.get('base',[]),
+            'chronicles_eligible':eligible,
+            'source_mask':mask,
+            'sources':recipe_source_codes(mask) if mask is not None else [],
+            'source_labels':recipe_source_label_list(mask) if mask is not None else [],
+        }
+
+    recipes=[]
+    if source_code is not None:
+        bit=(1<<(source_code-1)) if source_code>0 else 0
+        for sid,cat_entry in recipe_catalogue.items():
+            if int(cat_entry['skill'])!=skill_id:
+                continue
+            mask=int(cat_entry['mask'])
+            if bit and not (mask&bit):
+                continue
+            record=raw_recipes.get(str(sid))
+            if record is not None:
+                recipes.append(build_entry(record,cat_entry))
+            else:
+                recipes.append({
+                    'id':int(sid),
+                    'spell_id':int(sid),
+                    'name':cat_entry.get('name') or f'Spell #{sid}',
+                    'rank':'',
+                    'description':'',
+                    'group':'Other',
+                    'required_skill':0,
+                    'icon':None,
+                    'outputs':[],
+                    'reagents':[],
+                    'tools':[],
+                    'tool_categories':[],
+                    'focus':'',
+                    'cast_time_ms':None,
+                    'tooltip_description':'',
+                    'base':[],
+                    'chronicles_eligible':True,
+                    'source_mask':mask,
+                    'sources':recipe_source_codes(mask),
+                    'source_labels':recipe_source_label_list(mask),
+                })
+    else:
+        for record in raw_recipes.values():
+            cat_entry=recipe_catalogue.get(int(record['id'])) if recipe_catalogue is not None else None
+            if cat_entry is not None and int(cat_entry['skill'])!=skill_id:
+                cat_entry=None
+            recipes.append(build_entry(record,cat_entry))
+
+    if group:
+        target=group.casefold()
+        recipes=[r for r in recipes if r['group'].casefold()==target]
+    if slot is not None:
+        recipes=[r for r in recipes if (r['outputs'][0].get('slot',0) if r['outputs'] else 0)==slot]
+    if quality is not None:
+        recipes=[r for r in recipes if any(o.get('quality')==quality for o in r['outputs'])]
+    if query:
+        terms=query.lower().split()
+        recipes=[r for r in recipes if all(
+            t in ' '.join((r['name'],str(r['id']),*(o.get('name','') for o in r['outputs']))).lower()
+            for t in terms
+        )]
+    recipes.sort(key=recipe_sort_key)
     return recipes
 
 
 class SkillsProvider:
     def __init__(self,root=ROOT,reader=read_inventory_sql):
-        self.reader=reader;self.lock=threading.Lock();self.cached={};self.tooltip_metadata=load_metadata(root)
+        self.reader=reader;self.lock=threading.Lock();self.cached={};self.chronicles_cache=None;self.tooltip_metadata=load_metadata(root)
         try:self.metadata=json.loads((root/'assets'/'profession-metadata.json').read_text())
         except (OSError,ValueError):self.metadata={}
         if not isinstance(self.metadata,dict) or not all(isinstance(self.metadata.get(k),dict) for k in ('skills','recipes','items')):self.metadata={}
+
+    def _supported_skill(self,skill_id):
+        if not self.metadata:
+            raise DatabaseError('Skill catalogue is unavailable. Prepare the local profession assets first.')
+        if type(skill_id) is not int or str(skill_id) not in self.metadata.get('skills',{}) or not (self.metadata['skills'][str(skill_id)]['category']==11 or skill_id in SECONDARY):
+            raise ValueError('Choose a supported profession.')
+        return self.metadata['skills'][str(skill_id)]
+
+    def _load_chronicles_catalogue(self,loader):
+        if loader is None:
+            return None
+        with self.lock:
+            cached=self.chronicles_cache
+            if cached and time.monotonic()-cached[0]<60:
+                return cached[1]
+        data=loader()
+        with self.lock:
+            self.chronicles_cache=(time.monotonic(),data)
+        return data
+
+    def catalog(self,chronicles_available=False):
+        if not self.metadata:
+            raise DatabaseError('Skill catalogue is unavailable. Prepare the local profession assets first.')
+        professions=[]
+        for skill in self.metadata['skills'].values():
+            if skill['category']==11 or skill['id'] in SECONDARY:
+                recipes=self.metadata.get('recipes',{}).get(str(skill['id']),{})
+                professions.append({
+                    'id':skill['id'],
+                    'name':skill['name'],
+                    'category':skill['category'],
+                    'description':skill.get('description',''),
+                    'icon':skill.get('icon'),
+                    'gathering':skill['id'] in GATHERING,
+                    'has_recipes':bool(recipes),
+                    'recipe_count':len(recipes),
+                })
+        professions.sort(key=lambda s:(s['category']!=11,s['name']))
+        return {
+            'professions':professions,
+            'chronicles_available':bool(chronicles_available),
+            'available_sources':[{'code':code,'label':label} for code,label in RECIPE_SOURCES] if chronicles_available else [],
+        }
+
+    def recipes_catalogue(self,skill_id,source_code=None,query=None,group=None,slot=None,quality=None,chronicles_loader=None):
+        skill=self._supported_skill(skill_id)
+        recipe_catalogue=None
+        chronicles_available=False
+        if chronicles_loader is not None:
+            try:
+                recipe_catalogue=self._load_chronicles_catalogue(chronicles_loader)
+                chronicles_available=recipe_catalogue is not None
+            except DatabaseError:
+                if source_code is not None:
+                    raise
+        recipes=catalogue_recipes(
+            self.metadata,skill_id,tooltip_data=self.tooltip_metadata,
+            recipe_catalogue=recipe_catalogue,source_code=source_code,
+            query=query,group=group,slot=slot,quality=quality,
+        )
+        return {
+            'skill':{
+                'id':skill['id'],
+                'name':skill['name'],
+                'category':skill['category'],
+                'icon':skill.get('icon'),
+                'gathering':skill['id'] in GATHERING,
+            },
+            'filters':{
+                'skill':skill_id,
+                'source':source_code,
+                'source_label':RECIPE_SOURCE_NAMES.get(source_code) if source_code is not None else None,
+                'q':query.strip() if isinstance(query,str) and query.strip() else None,
+                'group':group.strip() if isinstance(group,str) and group.strip() else None,
+                'slot':slot,
+                'quality':quality,
+            },
+            'chronicles_available':chronicles_available,
+            'available_sources':[{'code':code,'label':label} for code,label in RECIPE_SOURCES] if chronicles_available else [],
+            'total_count':len(recipes),
+            'recipes':recipes,
+        }
 
     def get(self,names,skill_id=None):
         sql=skills_sql(names,skill_id is not None)

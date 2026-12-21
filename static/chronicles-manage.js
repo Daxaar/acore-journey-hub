@@ -31,6 +31,8 @@
   const correctionTypes = new Set([...Object.keys(types).filter(k=>k!=='pvp_milestone'),'fish_filtered']);
   const {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint} =
     chroniclesCriteria($,isFullEdit);
+  const recipePicker=typeof window!=='undefined'&&window.chroniclesRecipePicker?
+    window.chroniclesRecipePicker($,{request,onApply:()=>updateRecipeHint(true)}):{clearCache(){},close(){}};
   $('event-zone').onchange=()=>fields();
   function chosen(){return definitions.find(item=>String(item.id)===$('definition').value);}
   function isLegacyRow(row){
@@ -710,7 +712,7 @@
   $('action').onchange=()=>fill($('action').value==='edit');
   $('definition').onchange=()=>fill($('action').value==='edit');
   $('correction-goal').oninput=correction;
-  $('manage-refresh').onclick=load;
+  $('manage-refresh').onclick=()=>{recipePicker.clearCache();load();};
   for(const id of ['pvp-ms-hk','pvp-ms-wins','pvp-ms-mask','pvp-ms-perbg'])$(id).addEventListener('input',syncMilestoneGoal);
   $('pvp-ms-perbg').addEventListener('change',syncMilestoneGoal);
   $('pvp-class-any').onclick=()=>{setKillClassMask(0);$('pvp-flag-distinct-class').checked=false;};

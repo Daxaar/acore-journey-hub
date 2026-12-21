@@ -59,6 +59,7 @@ from market_preview import get_market_preview, list_snapshots, download_snapshot
 from hub_runtime import registered
 from watch_notes import WatchNotes, MAX_NOTE_REQUEST, KEEP_IMAGE
 from professions import SkillsProvider
+import openapi_spec
 from item_tooltips import ItemTooltipProvider
 from training import TrainingProvider
 from quest_log import QuestLogProvider
@@ -307,9 +308,15 @@ ASSETS.update({
     '/chronicles-compare.js': ('chronicles-compare.js', 'text/javascript; charset=utf-8'),
     '/chronicles/manage': ('chronicles-manage.html', 'text/html; charset=utf-8'),
     '/chronicles-criteria.js': ('chronicles-criteria.js', 'text/javascript; charset=utf-8'),
+    '/chronicles-recipe-picker.js': ('chronicles-recipe-picker.js', 'text/javascript; charset=utf-8'),
     '/chronicles-manage.js': ('chronicles-manage.js', 'text/javascript; charset=utf-8'),
     '/chronicles.js': ('chronicles.js', 'text/javascript; charset=utf-8'),
     '/chronicles.css': ('chronicles.css', 'text/css; charset=utf-8'),
+    '/recipe-list.js': ('recipe-list.js', 'text/javascript; charset=utf-8'),
+    '/recipe-list.css': ('recipe-list.css', 'text/css; charset=utf-8'),
+    '/api/docs': ('api-docs.html', 'text/html; charset=utf-8'),
+    '/api-docs.js': ('api-docs.js', 'text/javascript; charset=utf-8'),
+    '/api-docs.css': ('api-docs.css', 'text/css; charset=utf-8'),
     '/guild-tax': ('guild-tax.html', 'text/html; charset=utf-8'),
     '/guild-tax.js': ('guild-tax.js', 'text/javascript; charset=utf-8'),
     '/transactions': ('transactions.html', 'text/html; charset=utf-8'),
@@ -623,7 +630,11 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 endpoint = chronicle_reads.endpoints.get(path)
                 if endpoint:
                     self.chronicle_read = (endpoint, time.monotonic_ns())
-            if path == '/api/capabilities':
+            if path == '/api/openapi.json':
+                host = self.headers.get('Host')
+                server_url = f'http://{host}' if host else None
+                self.json_response(200, openapi_spec.build_spec(server_url=server_url))
+            elif path == '/api/capabilities':
                 self.json_response(200,capabilities.get())
             elif path.startswith('/api/combat-dashboard/'):
                 route = path.removeprefix('/api/combat-dashboard/')
@@ -785,6 +796,46 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 except ValueError as exc:self.json_response(400,{'ok':False,'error':str(exc)})
                 except LookupError as exc:self.json_response(404,{'ok':False,'error':str(exc)})
                 except DatabaseError as exc:self.json_response(503,{'ok':False,'error':str(exc)})
+            elif path == '/api/professions/catalog':
+                try:
+                    params=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+                    if params:
+                        raise ValueError('This endpoint does not accept query parameters.')
+                    self.json_response(200,skills.catalog(chronicles_available=bool(chronicle_realm)))
+                except ValueError as exc:self.json_response(400,{'error':str(exc)})
+                except DatabaseError as exc:self.json_response(503,{'error':str(exc)})
+            elif path == '/api/professions/recipes':
+                try:
+                    params=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+                    unknown=set(params)-{'skill','source','q','group','slot','quality'}
+                    if unknown:
+                        raise ValueError('Unknown query parameter(s): '+', '.join(sorted(unknown))+'.')
+                    if 'skill' not in params or len(params['skill'])!=1 or not re.fullmatch(r'[0-9]{1,10}',params['skill'][0]):
+                        raise ValueError('Provide a numeric profession skill ID.')
+                    def opt_int(name):
+                        vals=params.get(name)
+                        if vals is None or vals==['']:return None
+                        if len(vals)!=1 or not re.fullmatch(r'[0-9]{1,10}',vals[0]):
+                            raise ValueError(f'Parameter "{name}" must be a non-negative integer.')
+                        return int(vals[0])
+                    def opt_str(name):
+                        vals=params.get(name)
+                        if vals is None or vals==['']:return None
+                        if len(vals)!=1:raise ValueError(f'Provide at most one "{name}" parameter.')
+                        return vals[0]
+                    loader=chronicles_management.read_recipe_catalogue_entries if chronicle_realm else None
+                    result=skills.recipes_catalogue(
+                        int(params['skill'][0]),
+                        source_code=opt_int('source'),
+                        query=opt_str('q'),
+                        group=opt_str('group'),
+                        slot=opt_int('slot'),
+                        quality=opt_int('quality'),
+                        chronicles_loader=loader,
+                    )
+                    self.json_response(200,result)
+                except ValueError as exc:self.json_response(400,{'error':str(exc)})
+                except DatabaseError as exc:self.json_response(503,{'error':str(exc)})
             elif path in ('/api/skills','/api/professions'):
                 try:
                     params=parse_qs(urlsplit(self.path).query,keep_blank_values=True)

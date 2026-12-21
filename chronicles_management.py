@@ -102,8 +102,16 @@ PVP_EVENTS = {'pvp_kill', 'pvp_duel', 'pvp_match', 'pvp_milestone', 'pvp_objecti
 FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct', 'recipe_collection'} | PVP_EVENTS
 
 
+def recipe_source_codes(mask):
+    return [code for code, _ in RECIPE_SOURCES if code > 0 and (mask & (1 << (code - 1)))]
+
+
+def recipe_source_label_list(mask):
+    return [name for code, name in RECIPE_SOURCES if code > 0 and (mask & (1 << (code - 1)))]
+
+
 def recipe_source_labels(mask):
-    labels = [name for code, name in RECIPE_SOURCES if code > 0 and (mask & (1 << (code - 1)))]
+    labels = recipe_source_label_list(mask)
     return ', '.join(labels) if labels else 'no verified source'
 
 
@@ -397,6 +405,21 @@ SELECT JSON_OBJECT('row','recipe','id',spell_id,'skill',skill_id,'mask',source_m
 FROM azeroth_chronicles.recipe_catalogue ORDER BY spell_id;
 COMMIT;""")
     return {str(r['id']): [int(r['skill']), int(r['mask'])] for r in rows if r.get('row') == 'recipe'}
+
+
+def read_recipe_catalogue_entries(reader=read_inventory_sql):
+    rows = reader(PREFIX + """
+SELECT JSON_OBJECT('row','recipe','id',spell_id,'skill',skill_id,'mask',source_mask,'name',spell_name)
+FROM azeroth_chronicles.recipe_catalogue ORDER BY spell_id;
+COMMIT;""")
+    return {
+        int(r['id']): {
+            'skill': int(r['skill']),
+            'mask': int(r['mask']),
+            'name': str(r.get('name') or ''),
+        }
+        for r in rows if r.get('row') == 'recipe'
+    }
 
 
 def read_catalogue(reader=read_inventory_sql):

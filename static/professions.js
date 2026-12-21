@@ -1,27 +1,14 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
-const slotNames={0:'Other / not equipped',1:'Head',2:'Neck',3:'Shoulders',4:'Shirt',5:'Chest',6:'Waist',7:'Legs',8:'Feet',9:'Wrists',10:'Hands',11:'Finger',12:'Trinket',13:'One-hand weapon',14:'Shield',15:'Ranged',16:'Back',17:'Two-hand weapon',18:'Bag',19:'Tabard',20:'Robes (chest)',21:'Main hand',22:'Off hand',23:'Held in off hand',25:'Thrown',26:'Ranged',28:'Relic'};
+const recipeList=window.JourneyHubRecipeList;
 const params=new URLSearchParams(location.search);
 let groupConfig=null,token=null,summary=null,recipeData=null,currentName=/^[A-Za-z]{2,12}$/.test(params.get('name')||'')?params.get('name'):null;
 let currentSkill=/^\d{1,5}$/.test(params.get('skill')||'')?Number(params.get('skill')):null;
 let mode='learned',selectedRecipe=null,groupBusy=false,groupRequest=0,recipeRequest=0,recipeController=null,browseMining=false;
-let professionTooltipAnchor=null;
-function hideProfessionTooltip(){professionTooltipAnchor?.removeAttribute('aria-describedby');professionTooltipAnchor=null;$('profession-item-tooltip').hidden=true;}
-function attachProfessionTooltip(target,item,recipe=null){
- const tip=$('profession-item-tooltip');
- const show=event=>{
-  hideProfessionTooltip();hideTrainingTooltip();professionTooltipAnchor=target;
-  ItemTooltip.render(tip,item,recipe);
-  tip.hidden=false;target.setAttribute('aria-describedby',tip.id);ItemTooltip.position(tip,target,event?.type.startsWith('mouse')?event:null);
- };
- if(!target.matches('button,a,input,select'))target.tabIndex=0;
- target.addEventListener('mouseenter',show);target.addEventListener('focusin',show);
- target.addEventListener('mousemove',event=>{if(tip.hidden||professionTooltipAnchor!==target)show(event);else ItemTooltip.position(tip,target,event);});
- target.addEventListener('mouseleave',hideProfessionTooltip);target.addEventListener('focusout',hideProfessionTooltip);
-}
-window.addEventListener('resize',hideProfessionTooltip);document.addEventListener('scroll',hideProfessionTooltip,true);
-document.addEventListener('keydown',event=>{if(event.key==='Escape')hideProfessionTooltip();});
+const professionTooltip=recipeList.createTooltipController($('profession-item-tooltip'),()=>hideTrainingTooltip());
+const hideProfessionTooltip=()=>professionTooltip.hide();
+const attachProfessionTooltip=(target,item,recipe=null)=>professionTooltip.attach(target,item,recipe);
 let trainingTooltipAnchor=null;
 function hideTrainingTooltip(){trainingTooltipAnchor?.removeAttribute('aria-describedby');trainingTooltipAnchor=null;$('profession-training-tooltip').hidden=true;}
 function attachTrainingTooltip(target,name,skills){
@@ -122,44 +109,36 @@ function renderProfession(){
  $('prof-gathering').hidden=!gathering;$('prof-recipe-browser').hidden=gathering;
  $('prof-smelting').hidden=currentSkill!==186;
  $('prof-gathering-text').textContent=currentSkill===186?'Mining is a gathering skill. Its saved rank is shown above; browse smelting separately for learned and unlearned crafting recipes.':definition.name+' is a gathering skill. The saved rank is shown above; there is no crafting-recipe catalogue to mark unlearned.';
- const previous=$('prof-subclass').value;
- $('prof-subclass').replaceChildren(node('option','All subclasses'),...[...new Set(recipeData.recipes.map(r=>r.group))].sort().map(name=>{const o=node('option',name);o.value=name;return o;}));$('prof-subclass').firstChild.value='';
- if([...$('prof-subclass').options].some(o=>o.value===previous))$('prof-subclass').value=previous;
- const previousSlot=$('prof-slot').value;
- const slots=[...new Set(recipeData.recipes.map(r=>r.outputs[0]?.slot||0))].sort((a,b)=>(slotNames[a]||'').localeCompare(slotNames[b]||''));
- $('prof-slot').replaceChildren(node('option','All slots'),...slots.map(id=>{const o=node('option',slotNames[id]||'Slot #'+id);o.value=id;return o;}));$('prof-slot').firstChild.value='';
- if([...$('prof-slot').options].some(o=>o.value===previousSlot))$('prof-slot').value=previousSlot;
- $('prof-slot').hidden=slots.length<=1;
+ recipeList.populateFilters(recipeData.recipes,{subclassEl:$('prof-subclass'),slotEl:$('prof-slot')});
  renderRecipes();
 }
 function renderRecipes(){
  hideProfessionTooltip();
  if(!recipeData)return;
  for(const key of ['learned','unlearned','all'])$('recipes-'+key).setAttribute('aria-pressed',String(mode===key));
- const terms=$('prof-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean),category=$('prof-subclass').value,slot=$('prof-slot').value;
- const quality=$('prof-quality').value;
  const haveMaterials=$('prof-materials').checked;
- const recipes=recipeData.recipes.filter(r=>
-  (mode==='all'||(mode==='learned'?r.status!=='unlearned':r.status==='unlearned')) &&
-  (!category||r.group===category) &&
-  (!slot||(r.outputs[0]?.slot||0)===Number(slot)) &&
-  (quality===''||r.outputs.some(item=>item.quality===Number(quality))) &&
-  (!haveMaterials||r.has_materials) &&
-  terms.every(t=>(r.name+' '+r.id+' '+r.reagents.map(x=>x.name).join(' ')).toLowerCase().includes(t))
- );
+ const recipes=recipeList.filterRecipes(recipeData.recipes,{
+  search:$('prof-search').value,
+  group:$('prof-subclass').value,
+  slot:$('prof-slot').value,
+  quality:$('prof-quality').value,
+  includeReagents:true,
+  extraPredicate:r=>(mode==='all'||(mode==='learned'?r.status!=='unlearned':r.status==='unlearned'))&&(!haveMaterials||r.has_materials),
+ });
  const learned=recipeData.recipes.filter(r=>r.status!=='unlearned').length;
  $('prof-recipe-count').textContent=`${recipes.length} shown · ${learned} learned/granted · ${recipeData.recipes.length-learned} unlearned`;
- const list=$('prof-recipes');list.replaceChildren();const groups=new Map();
+ const list=$('prof-recipes');
  if(!recipes.some(r=>r.id===selectedRecipe))selectedRecipe=recipes[0]?.id||null;
- for(const r of recipes){
-  let section=groups.get(r.group);if(!section){section=node('details',null,'recipe-group');section.open=true;section.append(node('summary',r.group));list.append(section);groups.set(r.group,section);}
+ recipeList.renderGroups(list,recipes,r=>{
   const button=node('button',null,'recipe-row '+r.difficulty);button.type='button';button.dataset.recipe=r.id;button.setAttribute('aria-pressed',String(r.id===selectedRecipe));
   const count=r.material_count>0&&r.status==='learned'?' ['+r.material_count+']':'';
   button.append(node('span',r.name+(r.rank?' · '+r.rank:'')+count),node('small',r.status==='unlearned'?'Unlearned':r.status==='superseded'?'Replaced':String(r.required_skill)));
   attachProfessionTooltip(button,r.outputs[0],r);
-  button.addEventListener('click',()=>{selectedRecipe=r.id;list.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.recipe)===r.id)));renderRecipe(r);});const external=wowheadLink('↗','spell',r.id);external.classList.add('wowhead-shortcut');external.setAttribute('aria-label','View '+r.name+' on Wowhead');const row=node('div',null,'game-record-row');row.append(button,external);section.append(row);
- }
- if(!recipes.length)list.append(node('p','No recipes match this view. Try Unlearned, All recipes, or clear the search.','game-empty'));
+  button.addEventListener('click',()=>{selectedRecipe=r.id;list.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.recipe)===r.id)));renderRecipe(r);});
+  const external=wowheadLink('↗','spell',r.id);external.classList.add('wowhead-shortcut');external.setAttribute('aria-label','View '+r.name+' on Wowhead');
+  const row=node('div',null,'game-record-row');row.append(button,external);
+  return row;
+ },'No recipes match this view. Try Unlearned, All recipes, or clear the search.');
  renderRecipe(recipes.find(r=>r.id===selectedRecipe));
 }
 function recipeTitle(recipe){const h=node('h2');h.append(wowheadLink(recipe.name,'spell',recipe.id));return h;}

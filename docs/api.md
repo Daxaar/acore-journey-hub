@@ -1,0 +1,48 @@
+# Journey Hub API & OpenAPI Guide
+
+AzerothCore Journey Hub follows an **API-first** architecture for new and updated capabilities:
+
+- **Client-agnostic resources:** New endpoints model domain resources (e.g., `/api/professions/catalog`, `/api/professions/recipes`) rather than single-page blobs, so the Hub web UI, Postman, scripts, or future external clients can consume the same contract.
+- **Server-owned data & caching:** Static DBC-derived lookup datasets (such as `assets/profession-metadata.json`) stay on the server, cached in memory by the backend and served through clean JSON APIs. Frontends never depend on raw asset files or internal storage layout.
+- **Read-only game databases:** Game-database reads remain strictly read-only. Write endpoints keep existing session (`X-Dashboard-Token`) and host/origin boundaries.
+- **Incremental OpenAPI coverage:** Every new or updated endpoint is documented in `openapi_spec.py` (`GET /api/openapi.json`) and tested with unit tests. Legacy endpoints are added opportunistically when touched.
+
+## Live OpenAPI Specification & Browser Explorer
+
+Every running Journey Hub instance serves:
+
+- **`GET /api/openapi.json`** — Machine-readable **OpenAPI 3.0.3** JSON specification (dynamically populated with the current instance's host/port in `servers`).
+- **`GET /api/docs`** — Zero-CDN interactive API explorer rendered directly from `/api/openapi.json`, with built-in **Try it out** requests and **Copy curl** support. Works completely offline under the Hub's strict `default-src 'self'` CSP.
+
+## Testing in Postman
+
+1. Start (or confirm access to) the target Journey Hub instance (for example A2 on `http://127.0.0.1:8765`, or its configured LAN host if enabled).
+2. In Postman, open **Import** and paste the OpenAPI URL:
+   ```text
+   http://127.0.0.1:8765/api/openapi.json
+   ```
+   *(If importing from another machine on your LAN, replace `127.0.0.1` with an address listed in `network.json` `allowed_hosts`, because the Hub validates the HTTP `Host` header.)*
+3. Postman creates a collection with pre-populated query parameters, descriptions, and response schemas.
+4. Try isolated calls such as:
+   - `GET /api/server-identity`
+   - `GET /api/capabilities`
+   - `GET /api/professions/catalog`
+   - `GET /api/professions/recipes?skill=164` (all Blacksmithing recipes)
+   - `GET /api/professions/recipes?skill=164&source=2` (Blacksmithing Vendor recipes in Chronicles)
+   - `GET /api/professions/recipes?skill=165&quality=4` (Leatherworking recipes crafting Epic items)
+   - `GET /api/professions/recipes?skill=164&q=murloc` (search by spell name, crafted item name, or spell ID)
+
+## Quick `curl` Smoke Checks
+
+```bash
+curl -sS 'http://127.0.0.1:8765/api/openapi.json' | head -c 400
+curl -sS 'http://127.0.0.1:8765/api/professions/catalog'
+curl -sS 'http://127.0.0.1:8765/api/professions/recipes?skill=164&source=2'
+```
+
+## Conventions for Adding New Endpoints
+
+1. Prefer clean, plural resource paths under `/api/` and explicit query-parameter validation (reject unknown parameters with HTTP `400` and `{"error": "..."}`).
+2. Keep server-side caching inside the owning provider (e.g., `SkillsProvider`) and return flat, self-describing JSON objects.
+3. Document the path, parameters, examples, status codes, and response schemas in `openapi_spec.py`.
+4. Add unit tests covering happy paths, error cases, and OpenAPI schema parity (see `tests/test_openapi.py`).

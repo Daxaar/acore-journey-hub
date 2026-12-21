@@ -1,0 +1,360 @@
+"""OpenAPI 3.0.3 specification for the AzerothCore Journey Hub API."""
+from pathlib import Path
+
+from chronicles_management import RECIPE_PROFESSIONS, RECIPE_SOURCES
+
+ROOT = Path(__file__).resolve().parent
+
+
+def _read_version(root=ROOT):
+    try:
+        return (Path(root) / 'VERSION').read_text(encoding='utf-8').strip() or '0.1.0'
+    except OSError:
+        return '0.1.0'
+
+
+def build_spec(server_url=None, version=None):
+    """Build a valid OpenAPI 3.0.3 document suitable for Postman import and /api/docs."""
+    resolved_version = version or _read_version()
+    servers = []
+    if server_url:
+        servers.append({'url': server_url, 'description': 'Current Journey Hub instance'})
+    else:
+        servers.append({'url': 'http://127.0.0.1:8765', 'description': 'Local Journey Hub instance'})
+
+    source_summary = ', '.join(f'{code}={label}' for code, label in RECIPE_SOURCES)
+    prof_summary = ', '.join(f'{sid}={name}' for sid, name in sorted(RECIPE_PROFESSIONS.items(), key=lambda kv: kv[1]))
+
+    return {
+        'openapi': '3.0.3',
+        'info': {
+            'title': 'AzerothCore Journey Hub API',
+            'version': resolved_version,
+            'description': (
+                'Client-agnostic HTTP/JSON API for AzerothCore Journey Hub. '
+                'Static DBC-derived lookup datasets (such as profession recipes) are cached in memory '
+                'by the server and served as read-only resources; game databases are never mutated. '
+                'Import `/api/openapi.json` directly into Postman for isolated endpoint testing.'
+            ),
+        },
+        'servers': servers,
+        'tags': [
+            {'name': 'System', 'description': 'Server identity, feature capabilities, and API metadata.'},
+            {'name': 'Professions', 'description': 'Character-independent profession and recipe catalogue resources.'},
+        ],
+        'paths': {
+            '/api/openapi.json': {
+                'get': {
+                    'tags': ['System'],
+                    'operationId': 'getOpenApiSpec',
+                    'summary': 'Get OpenAPI 3.0.3 specification',
+                    'description': 'Returns this machine-readable OpenAPI 3.0.3 JSON document for Postman import and API clients.',
+                    'responses': {
+                        '200': {
+                            'description': 'OpenAPI 3.0.3 specification document',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'type': 'object'},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+            '/api/server-identity': {
+                'get': {
+                    'tags': ['System'],
+                    'operationId': 'getServerIdentity',
+                    'summary': 'Get realm and Hub identity',
+                    'description': 'Returns the configured realm display details and server identity metadata.',
+                    'responses': {
+                        '200': {
+                            'description': 'Server identity details',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'type': 'object', 'additionalProperties': True},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+            '/api/capabilities': {
+                'get': {
+                    'tags': ['System'],
+                    'operationId': 'getCapabilities',
+                    'summary': 'Get optional feature capabilities',
+                    'description': 'Reports read-only availability of optional Hub modules and realm features (Chronicles, Guild Tax, Market Preview, Combat Dashboard, etc.).',
+                    'responses': {
+                        '200': {
+                            'description': 'Feature capability map',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'type': 'object', 'additionalProperties': True},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+            '/api/professions/catalog': {
+                'get': {
+                    'tags': ['Professions'],
+                    'operationId': 'getProfessionsCatalog',
+                    'summary': 'List professions and available Chronicles recipe sources',
+                    'description': (
+                        'Returns all supported professions with skill IDs and cached recipe counts, '
+                        'plus the approved Chronicles recipe source filters when Chronicles is configured on this realm.'
+                    ),
+                    'responses': {
+                        '200': {
+                            'description': 'Profession catalogue summary',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ProfessionsCatalogResponse'},
+                                },
+                            },
+                        },
+                        '503': {
+                            'description': 'Local profession metadata cache unavailable',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+            '/api/professions/recipes': {
+                'get': {
+                    'tags': ['Professions'],
+                    'operationId': 'listProfessionRecipes',
+                    'summary': 'List categorised recipes for a profession',
+                    'description': (
+                        'Character-independent recipe catalogue served from the server\'s in-memory '
+                        'DBC-derived profession metadata cache, enriched with realm Chronicles source '
+                        'eligibility when configured. Maintains the same categorised grouping and sort '
+                        'order as the Professions page.'
+                    ),
+                    'parameters': [
+                        {
+                            'name': 'skill',
+                            'in': 'query',
+                            'required': True,
+                            'description': f'Profession skill ID ({prof_summary}).',
+                            'schema': {'type': 'integer', 'minimum': 1},
+                            'example': 164,
+                        },
+                        {
+                            'name': 'source',
+                            'in': 'query',
+                            'required': False,
+                            'description': (
+                                'Optional Chronicles recipe source filter. When supplied (including 0), '
+                                'results are restricted to spells in the realm Chronicles recipe_catalogue '
+                                f'matching the source ({source_summary}).'
+                            ),
+                            'schema': {'type': 'integer', 'minimum': 0, 'maximum': 13},
+                            'example': 2,
+                        },
+                        {
+                            'name': 'q',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional case-insensitive search matching recipe spell name, crafted output item name, or spell ID.',
+                            'schema': {'type': 'string', 'maxLength': 100},
+                            'example': 'murloc',
+                        },
+                        {
+                            'name': 'group',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional recipe category / subclass filter (e.g. Plate, Leather, One-Handed Swords, Consumables, Other).',
+                            'schema': {'type': 'string', 'maxLength': 80},
+                            'example': 'Plate',
+                        },
+                        {
+                            'name': 'slot',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional crafted item inventory slot ID (0-28, e.g. 5=Chest, 8=Feet).',
+                            'schema': {'type': 'integer', 'minimum': 0, 'maximum': 28},
+                            'example': 5,
+                        },
+                        {
+                            'name': 'quality',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional crafted output item quality (0=Poor, 1=Common, 2=Uncommon, 3=Rare, 4=Epic, 5=Legendary, 6=Artifact, 7=Heirloom).',
+                            'schema': {'type': 'integer', 'minimum': 0, 'maximum': 7},
+                            'example': 4,
+                        },
+                    ],
+                    'responses': {
+                        '200': {
+                            'description': 'Categorised recipe catalogue for the selected profession',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/RecipeCatalogueResponse'},
+                                },
+                            },
+                        },
+                        '400': {
+                            'description': 'Invalid query parameter value',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                        '503': {
+                            'description': 'Profession metadata cache or Chronicles recipe catalogue unavailable',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+        'components': {
+            'schemas': {
+                'ErrorResponse': {
+                    'type': 'object',
+                    'required': ['error'],
+                    'properties': {
+                        'error': {'type': 'string', 'description': 'Human-readable error description.'},
+                    },
+                },
+                'SourceOption': {
+                    'type': 'object',
+                    'required': ['code', 'label'],
+                    'properties': {
+                        'code': {'type': 'integer', 'minimum': 0, 'maximum': 13},
+                        'label': {'type': 'string'},
+                    },
+                },
+                'ProfessionSummary': {
+                    'type': 'object',
+                    'required': ['id', 'name', 'category', 'gathering', 'has_recipes', 'recipe_count'],
+                    'properties': {
+                        'id': {'type': 'integer'},
+                        'name': {'type': 'string'},
+                        'category': {'type': 'integer'},
+                        'description': {'type': 'string'},
+                        'icon': {'type': 'string', 'nullable': True},
+                        'gathering': {'type': 'boolean'},
+                        'has_recipes': {'type': 'boolean'},
+                        'recipe_count': {'type': 'integer'},
+                    },
+                },
+                'ProfessionsCatalogResponse': {
+                    'type': 'object',
+                    'required': ['professions', 'chronicles_available', 'available_sources'],
+                    'properties': {
+                        'professions': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/ProfessionSummary'},
+                        },
+                        'chronicles_available': {'type': 'boolean'},
+                        'available_sources': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/SourceOption'},
+                        },
+                    },
+                },
+                'RecipeOutputItem': {
+                    'type': 'object',
+                    'required': ['id', 'name', 'minimum', 'maximum'],
+                    'properties': {
+                        'id': {'type': 'integer'},
+                        'name': {'type': 'string'},
+                        'quality': {'type': 'integer', 'nullable': True},
+                        'slot': {'type': 'integer', 'nullable': True},
+                        'class': {'type': 'integer', 'nullable': True},
+                        'subclass': {'type': 'integer', 'nullable': True},
+                        'icon': {'type': 'string', 'nullable': True},
+                        'minimum': {'type': 'integer'},
+                        'maximum': {'type': 'integer'},
+                    },
+                },
+                'RecipeReagent': {
+                    'type': 'object',
+                    'required': ['id', 'name', 'required'],
+                    'properties': {
+                        'id': {'type': 'integer'},
+                        'name': {'type': 'string'},
+                        'icon': {'type': 'string', 'nullable': True},
+                        'required': {'type': 'integer'},
+                    },
+                },
+                'RecipeSummary': {
+                    'type': 'object',
+                    'required': ['id', 'spell_id', 'name', 'group', 'required_skill', 'outputs', 'reagents', 'sources', 'source_labels'],
+                    'properties': {
+                        'id': {'type': 'integer', 'description': 'Crafting spell ID (alias for spell_id).'},
+                        'spell_id': {'type': 'integer', 'description': 'Crafting spell ID.'},
+                        'name': {'type': 'string', 'description': 'Recipe spell name.'},
+                        'rank': {'type': 'string'},
+                        'description': {'type': 'string'},
+                        'group': {'type': 'string', 'description': 'Categorised subclass group matching the Professions tab.'},
+                        'required_skill': {'type': 'integer'},
+                        'icon': {'type': 'string', 'nullable': True},
+                        'cast_time_ms': {'type': 'integer', 'nullable': True},
+                        'tooltip_description': {'type': 'string'},
+                        'focus': {'type': 'string'},
+                        'outputs': {'type': 'array', 'items': {'$ref': '#/components/schemas/RecipeOutputItem'}},
+                        'reagents': {'type': 'array', 'items': {'$ref': '#/components/schemas/RecipeReagent'}},
+                        'tools': {'type': 'array', 'items': {'type': 'object'}},
+                        'tool_categories': {'type': 'array', 'items': {'type': 'string'}},
+                        'chronicles_eligible': {'type': 'boolean', 'nullable': True},
+                        'source_mask': {'type': 'integer', 'nullable': True},
+                        'sources': {'type': 'array', 'items': {'type': 'integer'}},
+                        'source_labels': {'type': 'array', 'items': {'type': 'string'}},
+                    },
+                },
+                'RecipeCatalogueResponse': {
+                    'type': 'object',
+                    'required': ['skill', 'filters', 'chronicles_available', 'available_sources', 'total_count', 'recipes'],
+                    'properties': {
+                        'skill': {
+                            'type': 'object',
+                            'required': ['id', 'name', 'category', 'gathering'],
+                            'properties': {
+                                'id': {'type': 'integer'},
+                                'name': {'type': 'string'},
+                                'category': {'type': 'integer'},
+                                'icon': {'type': 'string', 'nullable': True},
+                                'gathering': {'type': 'boolean'},
+                            },
+                        },
+                        'filters': {
+                            'type': 'object',
+                            'properties': {
+                                'skill': {'type': 'integer'},
+                                'source': {'type': 'integer', 'nullable': True},
+                                'source_label': {'type': 'string', 'nullable': True},
+                                'q': {'type': 'string', 'nullable': True},
+                                'group': {'type': 'string', 'nullable': True},
+                                'slot': {'type': 'integer', 'nullable': True},
+                                'quality': {'type': 'integer', 'nullable': True},
+                            },
+                        },
+                        'chronicles_available': {'type': 'boolean'},
+                        'available_sources': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/SourceOption'},
+                        },
+                        'total_count': {'type': 'integer'},
+                        'recipes': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/RecipeSummary'},
+                        },
+                    },
+                },
+            },
+        },
+    }

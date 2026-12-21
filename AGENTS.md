@@ -1,6 +1,7 @@
 # Maintaining this dashboard
 
 - **AzerothCore databases, game-server files and game services are always off limits for changes.** The Hub may only issue read-only game queries. Hub backup/update/restore tools must operate solely on the Hub installation and its local databases, never export/restore game databases or modify/restart game servers.
+- **API-first & OpenAPI (standing design rule).** Design every new Hub feature around clean, client-agnostic, resource-oriented HTTP/JSON endpoints first; treat the Hub web UI as the first of potentially many future clients. Keep static DBC-derived lookup files (such as `assets/profession-metadata.json`) owned and cached in memory by the server and served through API resources rather than exposing raw asset files to frontends. Document every new or updated API endpoint in `openapi_spec.py` (`GET /api/openapi.json`, rendered by the zero-CDN `/api/docs` explorer) so tools such as Postman can import and test endpoints in isolation. See `docs/api.md`.
 
 - **A2 Hub testing.** Develop in `/home/darren/chronicles-r1/hub`. Deploy intended Hub changes directly to the active A2 installation at `/home/darren/journey-hub` (port `8765`) for testing. Back up affected installation files and restart the Hub if required. Verify the changed page and its API on A2. Use an isolated preview when the task calls for one.
 - Treat any separate `character-hub-live` directory as read-only. Keep A3 on port `8766` separate from A2 testing.
