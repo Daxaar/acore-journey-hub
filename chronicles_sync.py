@@ -9,7 +9,9 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from chronicles import realm_id
-from chronicles_management import read_catalogue, recipe_selector, submit, validated
+from chronicles_management import (
+    instance_clear_selector, read_catalogue, recipe_selector, submit, validated,
+)
 from mysql_access import DatabaseError
 
 PATH = '/api/chronicles/sync'
@@ -100,6 +102,7 @@ def remote(url, path, payload=None, token=None):
 def plan(source, target):
     current = {row['id']: row for row in target['definitions']}
     target_recipes = target.get('recipeCatalogue') if 'recipeCatalogue' in target else None
+    target_instances = target.get('instanceCatalogue') if 'instanceCatalogue' in target else None
     copies = {item['definition_id']: item['result'] for item in source['requests']
               if item['action'] == 'duplicate' and item['status'] == 'applied'}
     next_id = max(current, default=0) + 1
@@ -179,12 +182,18 @@ def plan(source, target):
                         act_kind = action.get('kind')
                         if act_kind == 'recipe_collection':
                             validated(action, recipe_catalogue=target_recipes)
+                        elif act_kind == 'instance_clear':
+                            validated(action, instance_catalogue=target_instances)
                         else:
                             validated(action)
                             if (action['action'] in ('requirement', 'duplicate')
                                     and row['kind'] == 'recipe_collection' and target_recipes is not None):
                                 recipe_selector({'event_filter': row.get('event_filter', '')},
                                                 action['goal'], recipe_catalogue=target_recipes)
+                            elif (action['action'] in ('requirement', 'duplicate')
+                                    and row['kind'] == 'instance_clear' and target_instances is not None):
+                                instance_clear_selector({'event_filter': row.get('event_filter', '')},
+                                                        action['goal'], instance_catalogue=target_instances)
                 except ValueError as exc:
                     error = str(exc)
             changes.append(dict(id=id_, title=row['title'], details=details, actions=actions, error=error,
@@ -198,6 +207,8 @@ def category(row):
     kind = row['kind']
     if kind == 'recipe_collection':
         return 'professions'
+    if kind == 'instance_clear':
+        return 'boss'
     if kind == 'character_state':
         return {2: 'economy', 5: 'professions', 6: 'pvp'}.get(row['target'], 'quest')
     if kind.startswith(('hunt_', 'pvp_')):
@@ -337,10 +348,13 @@ def incoming(payload):
             raise ValueError('Send up to 128 catalogue requests.')
         target_defs = {row['id']: row for row in target['definitions']}
         target_recipes = target.get('recipeCatalogue') if 'recipeCatalogue' in target else None
+        target_instances = target.get('instanceCatalogue') if 'instanceCatalogue' in target else None
         for action in actions:
             act_kind = action.get('kind')
             if act_kind == 'recipe_collection':
                 validated(action, recipe_catalogue=target_recipes if target_recipes is not None else {})
+            elif act_kind == 'instance_clear':
+                validated(action, instance_catalogue=target_instances if target_instances is not None else {})
             elif action.get('action') in ('requirement', 'duplicate'):
                 ref = target_defs.get(action.get('definition_id'))
                 if ref and ref.get('kind') == 'recipe_collection':
@@ -348,6 +362,14 @@ def incoming(payload):
                     recipe_selector({'event_filter': ref.get('event_filter', '')},
                                     action['goal'],
                                     recipe_catalogue=target_recipes if target_recipes is not None else {})
+                elif ref and ref.get('kind') == 'instance_clear':
+                    validated(action)
+                    instance_clear_selector({'event_filter': ref.get('event_filter', '')},
+                                            action['goal'],
+                                            instance_catalogue=target_instances if target_instances is not None else {})
+        kwargs = {}
         if any(action.get('kind') == 'recipe_collection' for action in actions):
-            return submit(actions, recipe_catalogue=target_recipes if target_recipes is not None else {})
-        return submit(actions)
+            kwargs['recipe_catalogue'] = target_recipes if target_recipes is not None else {}
+        if any(action.get('kind') == 'instance_clear' for action in actions):
+            kwargs['instance_catalogue'] = target_instances if target_instances is not None else {}
+        return submit(actions, **kwargs)

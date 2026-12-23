@@ -155,11 +155,17 @@ class OpenApiAndHttpTests(unittest.TestCase):
         self.assertEqual(spec['openapi'], '3.0.3')
         self.assertEqual(spec['servers'][0]['url'], 'http://127.0.0.1:8765')
         for route in ('/api/openapi.json', '/api/server-identity', '/api/capabilities',
-                      '/api/professions/catalog', '/api/professions/recipes'):
+                      '/api/professions/catalog', '/api/professions/recipes',
+                      '/api/chronicles/instances', '/api/chronicles/instance-bosses'):
             self.assertIn(route, spec['paths'])
         params = {p['name'] for p in spec['paths']['/api/professions/recipes']['get']['parameters']}
         self.assertEqual(params, {'skill', 'source', 'q', 'group', 'slot', 'quality'})
-        for schema in ('ErrorResponse', 'ProfessionsCatalogResponse', 'RecipeCatalogueResponse', 'RecipeSummary'):
+        inst_params = {p['name'] for p in spec['paths']['/api/chronicles/instances']['get']['parameters']}
+        self.assertEqual(inst_params, {'expansion', 'type', 'q'})
+        boss_params = {p['name'] for p in spec['paths']['/api/chronicles/instance-bosses']['get']['parameters']}
+        self.assertEqual(boss_params, {'map_id', 'difficulty', 'wing_id'})
+        for schema in ('ErrorResponse', 'ProfessionsCatalogResponse', 'RecipeCatalogueResponse', 'RecipeSummary',
+                       'InstanceCatalogueResponse', 'InstanceSummary', 'InstanceBossesResponse', 'InstanceBossSummary'):
             self.assertIn(schema, spec['components']['schemas'])
 
         # Verify zero-CDN and CSP safety (no external URLs or inline scripts/styles)
@@ -177,9 +183,37 @@ class OpenApiAndHttpTests(unittest.TestCase):
             (root / 'assets' / 'profession-metadata.json').write_text(json.dumps(META))
             provider = SkillsProvider(root, lambda sql: [])
 
+            instance_cat = {
+                '36:0:0': {
+                    'key': '36:0:0', 'map_id': 36, 'difficulty': 0, 'wing_id': 0,
+                    'instance_type': 1, 'type_label': 'Dungeon', 'expansion': 0, 'expansion_label': 'Classic',
+                    'max_players': 5, 'name': 'Deadmines', 'difficulty_label': 'Normal', 'boss_count': 2,
+                    'final_boss_names': ['Edwin VanCleef'],
+                    'bosses': [
+                        {'encounter_id': 161, 'order_index': 0, 'bit_index': 0, 'name': "Rhahk'zor",
+                         'credit_type': 0, 'credit_entry': 644, 'boss_role': 0, 'is_final_boss': False, 'is_bonus_boss': False},
+                        {'encounter_id': 167, 'order_index': 6000, 'bit_index': 6, 'name': 'Edwin VanCleef',
+                         'credit_type': 0, 'credit_entry': 639, 'boss_role': 1, 'is_final_boss': True, 'is_bonus_boss': False},
+                    ],
+                },
+                '603:0:0': {
+                    'key': '603:0:0', 'map_id': 603, 'difficulty': 0, 'wing_id': 0,
+                    'instance_type': 2, 'type_label': 'Raid', 'expansion': 2, 'expansion_label': 'WotLK',
+                    'max_players': 10, 'name': 'Ulduar', 'difficulty_label': '10-player', 'boss_count': 2,
+                    'final_boss_names': ['Yogg-Saron'],
+                    'bosses': [
+                        {'encounter_id': 756, 'order_index': 12000, 'bit_index': 12, 'name': 'Yogg-Saron',
+                         'credit_type': 0, 'credit_entry': 33288, 'boss_role': 1, 'is_final_boss': True, 'is_bonus_boss': False},
+                        {'encounter_id': 757, 'order_index': 13000, 'bit_index': 13, 'name': 'Algalon the Observer',
+                         'credit_type': 1, 'credit_entry': 65184, 'boss_role': 2, 'is_final_boss': False, 'is_bonus_boss': True},
+                    ],
+                },
+            }
+
             with patch('dashboard.SkillsProvider', lambda: provider), \
-                 patch('chronicles.realm_id', lambda: 2), \
-                 patch('chronicles_management.read_recipe_catalogue_entries', lambda: CHRONICLES_CATALOGUE):
+                 patch.dict('os.environ', {'CHRONICLES_REALM': '2'}), \
+                 patch('chronicles_management.read_recipe_catalogue_entries', lambda: CHRONICLES_CATALOGUE), \
+                 patch('chronicles_management.read_instance_catalogue', lambda: instance_cat):
                 server = ThreadingHTTPServer(('127.0.0.1', 0), dashboard.handler(fixture_cache(reader=lambda names: []), 0))
                 server.RequestHandlerClass = dashboard.handler(fixture_cache(reader=lambda names: []), server.server_port)
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -210,6 +244,20 @@ class OpenApiAndHttpTests(unittest.TestCase):
                     epic = json.load(urlopen(base + '/api/professions/recipes?skill=164&source=0&quality=4'))
                     self.assertEqual([r['spell_id'] for r in epic['recipes']], [7002])
 
+                    instances = json.load(urlopen(base + '/api/chronicles/instances'))
+                    self.assertEqual(instances['total_count'], 2)
+                    classic_d = json.load(urlopen(base + '/api/chronicles/instances?expansion=0&type=dungeon&q=dead'))
+                    self.assertEqual([i['map_id'] for i in classic_d['instances']], [36])
+
+                    bosses = json.load(urlopen(base + '/api/chronicles/instance-bosses?map_id=603&difficulty=0'))
+                    self.assertEqual(bosses['total_count'], 2)
+                    self.assertTrue(bosses['bosses'][0]['is_final_boss'])
+                    self.assertTrue(bosses['bosses'][1]['is_bonus_boss'])
+
+                    with self.assertRaises(HTTPError) as not_found:
+                        urlopen(base + '/api/chronicles/instance-bosses?map_id=999&difficulty=0')
+                    self.assertEqual(not_found.exception.code, 404)
+
                     for bad in (
                         '/api/professions/catalog?extra=1',
                         '/api/professions/recipes',
@@ -217,6 +265,13 @@ class OpenApiAndHttpTests(unittest.TestCase):
                         '/api/professions/recipes?skill=164&unknown=1',
                         '/api/professions/recipes?skill=164&source=99',
                         '/api/professions/recipes?skill=164&quality=9',
+                        '/api/chronicles/instances?unknown=1',
+                        '/api/chronicles/instances?expansion=9',
+                        '/api/chronicles/instances?type=arena',
+                        '/api/chronicles/instance-bosses',
+                        '/api/chronicles/instance-bosses?map_id=36',
+                        '/api/chronicles/instance-bosses?map_id=abc&difficulty=0',
+                        '/api/chronicles/instance-bosses?map_id=36&difficulty=9',
                     ):
                         with self.assertRaises(HTTPError) as ctx:
                             urlopen(base + bad)

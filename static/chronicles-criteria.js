@@ -1,8 +1,13 @@
 'use strict';
 function chroniclesCriteria($,isFullEdit){
   const pvpEvents=new Set(['pvp_kill','pvp_duel','pvp_match','pvp_milestone','pvp_objective']);
-  const filteredEvents=new Set(['fish_filtered','hunt_count','hunt_distinct','recipe_collection',...pvpEvents]);
+  const filteredEvents=new Set(['fish_filtered','hunt_count','hunt_distinct','recipe_collection','instance_clear',...pvpEvents]);
   const zoneKinds=new Set(['fish_filtered','hunt_count','hunt_distinct','pvp_kill','pvp_duel','pvp_objective']);
+  const classNames=[[1,'Warrior'],[2,'Paladin'],[4,'Hunter'],[8,'Rogue'],[16,'Priest'],[32,'Death Knight'],[64,'Shaman'],[128,'Mage'],[256,'Warlock'],[1024,'Druid']];
+  const maxInstanceBytes=768;
+  let instanceCatalogue=null;
+  let selectedBossIds=new Set();
+  let icFallbackTarget=null;
   const recipeProfessions={171:'Alchemy',164:'Blacksmithing',185:'Cooking',333:'Enchanting',202:'Engineering',
     129:'First Aid',773:'Inscription',755:'Jewelcrafting',165:'Leatherworking',197:'Tailoring'};
   const recipeSources={0:'Any source',1:'Trainer',2:'Vendor',3:'Quest',4:'Discovery',5:'Automatically learned',
@@ -97,6 +102,189 @@ function chroniclesCriteria($,isFullEdit){
       hint.textContent=error.message;
     }
   }
+  function setInstanceClassMask(mask){
+    const root=$('ic-classes');
+    if(!root)return;
+    for(const box of root.querySelectorAll('input[data-ic-class-bit]'))
+      box.checked=!!(mask&Number(box.dataset.icClassBit));
+  }
+  function readInstanceClassMask(){
+    const root=$('ic-classes');
+    if(!root)return 0;
+    let mask=0;
+    for(const box of root.querySelectorAll('input[data-ic-class-bit]'))
+      if(box.checked)mask|=Number(box.dataset.icClassBit);
+    return mask;
+  }
+  function instanceEntries(){
+    return instanceCatalogue?Object.values(instanceCatalogue):[];
+  }
+  function instanceKey(mapId,diff,wingId){
+    return mapId+':'+diff+':'+wingId;
+  }
+  function currentInstanceEntry(){
+    const instVal=$('ic-instance')?.value||'';
+    const diffVal=$('ic-difficulty')?.value;
+    if(!instVal||diffVal===''||diffVal==null)return null;
+    const [mapId,wingId]=instVal.split(':').map(Number);
+    return instanceCatalogue?.[instanceKey(mapId,Number(diffVal),wingId)]||null;
+  }
+  function renderInstanceBosses(){
+    const box=$('ic-bosses');
+    if(!box)return;
+    box.replaceChildren();
+    const entry=currentInstanceEntry();
+    if(!entry){
+      const note=document.createElement('small');
+      note.textContent=instanceCatalogue?'Choose a dungeon or raid to view its bosses.':'Instance catalogue unavailable on this Hub.';
+      box.append(note);
+      updateInstanceHint();
+      return;
+    }
+    const maxInput=$('ic-group-size');
+    if(maxInput){
+      maxInput.max=String(entry.max_players||40);
+      if(Number(maxInput.value)>entry.max_players)maxInput.value=String(entry.max_players);
+    }
+    for(const boss of entry.bosses||[]){
+      const label=document.createElement('label');
+      label.className='event-filter-checkbox instance-boss-item';
+      const cb=document.createElement('input');
+      cb.type='checkbox';
+      cb.value=String(boss.encounter_id);
+      cb.checked=selectedBossIds.has(boss.encounter_id);
+      cb.addEventListener('change',()=>{
+        if(cb.checked)selectedBossIds.add(boss.encounter_id);
+        else selectedBossIds.delete(boss.encounter_id);
+        updateInstanceHint();
+      });
+      label.append(cb,document.createTextNode(' '+boss.name));
+      if(boss.is_final_boss){
+        const badge=document.createElement('span');
+        badge.className='boss-badge boss-badge-final';
+        badge.textContent='Final boss';
+        label.append(' ',badge);
+      }else if(boss.is_bonus_boss){
+        const badge=document.createElement('span');
+        badge.className='boss-badge boss-badge-bonus';
+        badge.textContent='Optional bonus';
+        label.append(' ',badge);
+      }
+      box.append(label);
+    }
+    updateInstanceHint();
+  }
+  function populateInstanceDifficulties(preserveDiff){
+    const diffSelect=$('ic-difficulty');
+    const instVal=$('ic-instance')?.value||'';
+    if(!diffSelect)return;
+    diffSelect.replaceChildren();
+    if(!instVal){renderInstanceBosses();return;}
+    const [mapId,wingId]=instVal.split(':').map(Number);
+    const matches=instanceEntries()
+      .filter(e=>e.map_id===mapId&&e.wing_id===wingId)
+      .sort((a,b)=>a.difficulty-b.difficulty);
+    if(!matches.length&&icFallbackTarget&&icFallbackTarget.mapId===mapId&&icFallbackTarget.wingId===wingId){
+      diffSelect.add(new Option('Difficulty '+icFallbackTarget.difficulty,String(icFallbackTarget.difficulty)));
+      diffSelect.value=String(icFallbackTarget.difficulty);
+      renderInstanceBosses();
+      return;
+    }
+    for(const e of matches){
+      diffSelect.add(new Option(e.difficulty_label+' ('+e.max_players+'-player)',String(e.difficulty)));
+    }
+    if(preserveDiff!=null&&matches.some(e=>e.difficulty===Number(preserveDiff))){
+      diffSelect.value=String(preserveDiff);
+    }else if(matches.length){
+      diffSelect.value=String(matches[0].difficulty);
+    }
+    renderInstanceBosses();
+  }
+  function populateInstanceSelect(preserveTarget){
+    const select=$('ic-instance');
+    if(!select)return;
+    const prev=preserveTarget||select.value||'';
+    const expFilter=$('ic-expansion')?.value||'';
+    const typeFilter=$('ic-type')?.value||'';
+    const grouped=new Map();
+    const seen=new Set();
+    const sorted=instanceEntries().sort((a,b)=>
+      a.expansion-b.expansion||a.instance_type-b.instance_type||
+      a.name.localeCompare(b.name)||a.wing_id-b.wing_id||a.difficulty-b.difficulty
+    );
+    for(const e of sorted){
+      if(expFilter!==''&&String(e.expansion)!==expFilter)continue;
+      if(typeFilter!==''&&String(e.instance_type)!==typeFilter)continue;
+      const val=e.map_id+':'+e.wing_id;
+      if(seen.has(val))continue;
+      seen.add(val);
+      const groupLabel=e.expansion_label+' '+(e.instance_type===2?'Raids':'Dungeons');
+      if(!grouped.has(groupLabel))grouped.set(groupLabel,[]);
+      grouped.get(groupLabel).push({val,label:e.name});
+    }
+    select.replaceChildren();
+    for(const [groupLabel,items] of grouped.entries()){
+      const og=document.createElement('optgroup');
+      og.label=groupLabel;
+      for(const item of items)og.append(new Option(item.label,item.val));
+      select.append(og);
+    }
+    if(!seen.size&&icFallbackTarget){
+      const val=icFallbackTarget.mapId+':'+icFallbackTarget.wingId;
+      select.add(new Option('Instance #'+icFallbackTarget.mapId,val));
+      seen.add(val);
+    }
+    if(prev&&seen.has(prev))select.value=prev;
+    else if(select.options?.length)select.value=select.options[0].value;
+    populateInstanceDifficulties(icFallbackTarget?.difficulty);
+  }
+  function setInstanceCatalogue(map){
+    instanceCatalogue=map&&Object.keys(map).length?map:null;
+    if(instanceCatalogue)icFallbackTarget=null;
+    populateInstanceSelect();
+  }
+  function selectFinalBossOnly(){
+    const entry=currentInstanceEntry();
+    if(!entry)return;
+    const finals=(entry.bosses||[]).filter(b=>b.is_final_boss).map(b=>b.encounter_id);
+    if(!finals.length)return;
+    selectedBossIds=new Set(finals);
+    renderInstanceBosses();
+  }
+  function clearBossSelection(){
+    selectedBossIds=new Set();
+    renderInstanceBosses();
+  }
+  function updateInstanceHint(){
+    const hint=$('ic-hint');
+    if(!hint)return;
+    const action=$('action').value;
+    const activeKind=(action==='create'||isFullEdit())?$('kind').value:'';
+    if(activeKind!=='instance_clear'){hint.textContent='';return;}
+    const entry=currentInstanceEntry();
+    if(!entry){
+      hint.textContent=instanceCatalogue?'Select a dungeon or raid.':'Instance catalogue not loaded.';
+      return;
+    }
+    const mode=Number($('ic-size-mode').value)===1?'Exactly':'At most';
+    const size=Number($('ic-group-size').value)||1;
+    const maxLvl=Number($('ic-max-level').value)||0;
+    const cmask=readInstanceClassMask();
+    const parts=[entry.name+' ('+entry.difficulty_label+')'];
+    if(selectedBossIds.size){
+      const names=(entry.bosses||[]).filter(b=>selectedBossIds.has(b.encounter_id)).map(b=>b.name);
+      parts.push(names.length<=3?names.join(', '):names.length+' selected bosses');
+    }else{
+      parts.push('All '+(entry.bosses?.length||0)+' bosses in one run');
+    }
+    parts.push(mode+' '+size+' '+(size===1?'player/bot':'players/bots'));
+    if(cmask){
+      const names=classNames.filter(([bit])=>cmask&bit).map(([,n])=>n);
+      parts.push(names.length<=3?names.join(' / ')+' only':names.length+' allowed classes');
+    }
+    if(maxLvl)parts.push('Max level '+maxLvl+' (before kill XP)');
+    hint.textContent=parts.join(' · ');
+  }
   function setKillClassMask(mask){
     for(const box of $('pvp-kill-classes').querySelectorAll('input[data-class-bit]'))
       box.checked=!!(mask&Number(box.dataset.classBit));
@@ -125,9 +313,11 @@ function chroniclesCriteria($,isFullEdit){
     $('pvp-milestone-filters').hidden=kind!=='pvp_milestone';
     $('pvp-objective-filters').hidden=kind!=='pvp_objective';
     $('recipe-filters').hidden=kind!=='recipe_collection';
+    if($('instance-clear-filters'))$('instance-clear-filters').hidden=kind!=='instance_clear';
     $('custom-zone-label').hidden=!showZone||$('event-zone').value!=='custom';
     $('custom-zone').disabled=$('custom-zone-label').hidden;
     if(kind==='recipe_collection')updateRecipeHint(false);
+    if(kind==='instance_clear')updateInstanceHint();
   }
   // Some stored flags have no checkbox. Keep them when editing the same rule.
   let killExtra=0, objectiveExtra=0;
@@ -213,6 +403,28 @@ function chroniclesCriteria($,isFullEdit){
       updateRecipeHint(false);
       return;
     }
+    if(kind==='instance_clear'){
+      const [mapId=0,diff=0,wingId=0,sizeMode=0,groupSize=1,classMask=0,maxLevel=0]=nums;
+      if(nums.length!==7||!mapId||mapId>65535||diff>3||wingId>65535||sizeMode>1||groupSize<1||groupSize>40||(classMask&~1535)||maxLevel>80)
+        throw Error('Unsupported instance clear filter.');
+      const bosses=tail?tail.split(',').filter(Boolean).map(Number):[];
+      if(bosses.some(id=>!Number.isInteger(id)||id<1||id>65535)||new Set(bosses).size!==bosses.length)
+        throw Error('Invalid boss encounter IDs.');
+      if($('ic-expansion'))$('ic-expansion').value='';
+      if($('ic-type'))$('ic-type').value='';
+      icFallbackTarget={mapId,difficulty:diff,wingId};
+      selectedBossIds=new Set(bosses);
+      populateInstanceSelect(mapId+':'+wingId);
+      if($('ic-instance'))$('ic-instance').value=mapId+':'+wingId;
+      populateInstanceDifficulties(diff);
+      if($('ic-difficulty'))$('ic-difficulty').value=String(diff);
+      if($('ic-size-mode'))$('ic-size-mode').value=String(sizeMode);
+      if($('ic-group-size'))$('ic-group-size').value=String(groupSize);
+      if($('ic-max-level'))$('ic-max-level').value=maxLevel||'';
+      setInstanceClassMask(classMask);
+      renderInstanceBosses();
+      return;
+    }
     const [zone=0,type=0,rare=0,item=0,...entries]=nums;
     const [minimum=0,maximum=0,above=0,playerMaximum=0]=tail.split(',').map(Number);
     $('creature-min-level').value=minimum||'';
@@ -294,6 +506,38 @@ function chroniclesCriteria($,isFullEdit){
       validateRecipeCatalogue(skill,source,spells,goal);
       return encoded;
     }
+    if(kind==='instance_clear'){
+      const instVal=$('ic-instance')?.value||'';
+      if(!instVal||!instVal.includes(':'))throw Error('Choose a dungeon or raid.');
+      const [mapId,wingId]=instVal.split(':').map(Number);
+      const diff=Number($('ic-difficulty')?.value);
+      const sizeMode=Number($('ic-size-mode')?.value);
+      const groupSize=Number($('ic-group-size')?.value);
+      const classMask=readInstanceClassMask();
+      const maxLevel=Number($('ic-max-level')?.value)||0;
+      if(!Number.isInteger(mapId)||mapId<1||mapId>65535)throw Error('Choose a valid dungeon or raid.');
+      if(!Number.isInteger(diff)||diff<0||diff>3)throw Error('Choose a valid instance difficulty.');
+      if(!Number.isInteger(wingId)||wingId<0||wingId>65535)throw Error('Choose a valid instance wing.');
+      if(sizeMode!==0&&sizeMode!==1)throw Error('Choose At most or Exact group size.');
+      if(!Number.isInteger(groupSize)||groupSize<1||groupSize>40)throw Error('Group size must be between 1 and 40.');
+      if(classMask&~1535)throw Error('Choose valid character classes.');
+      if(!Number.isInteger(maxLevel)||maxLevel<0||maxLevel>80)throw Error('Maximum level must be between 1 and 80 (or blank).');
+      const entry=currentInstanceEntry();
+      if(instanceCatalogue&&!entry)throw Error('Selected dungeon or raid is not available on this realm.');
+      if(entry&&groupSize>entry.max_players)
+        throw Error('Group size ('+groupSize+') exceeds the '+entry.max_players+'-player limit for '+entry.name+'.');
+      const bosses=[...selectedBossIds].sort((a,b)=>a-b);
+      if(entry&&bosses.length){
+        const valid=new Set((entry.bosses||[]).map(b=>b.encounter_id));
+        const bad=bosses.filter(id=>!valid.has(id));
+        if(bad.length)throw Error('Unknown boss encounter IDs for '+entry.name+': '+bad.join(', ')+'.');
+      }
+      const encoded=[mapId,diff,wingId,sizeMode,groupSize,classMask,maxLevel].join(',')+
+        (bosses.length?';'+bosses.join(','):'');
+      if(encoded.length>maxInstanceBytes)
+        throw Error('Instance clear filter exceeds the '+maxInstanceBytes+'-byte server limit.');
+      return encoded;
+    }
     const zone=readZone();
     if(kind==='fish_filtered')return [zone,0,0,Number($('fish-item').value)].join(',');
     const entries=$('creature-entries').value.trim();
@@ -322,6 +566,16 @@ function chroniclesCriteria($,isFullEdit){
     $('recipe-profession').value='171';
     $('recipe-source').value='0';
     lastAutoSpellCount=0;
+    icFallbackTarget=null;
+    selectedBossIds=new Set();
+    if($('ic-expansion'))$('ic-expansion').value='';
+    if($('ic-type'))$('ic-type').value='';
+    if($('ic-size-mode'))$('ic-size-mode').value='0';
+    if($('ic-group-size'))$('ic-group-size').value='1';
+    if($('ic-max-level'))$('ic-max-level').value='';
+    setInstanceClassMask(0);
+    if(instanceCatalogue)populateInstanceSelect();
+    else if($('ic-bosses'))$('ic-bosses').replaceChildren();
     for(const id of ['rare-creatures','pvp-flag-capital','pvp-flag-openworld','pvp-flag-ungrouped','pvp-flag-unassisted','pvp-flag-singlematch',
       'pvp-flag-distinct-class','pvp-duel-mirror','pvp-duel-atlevel','pvp-duel-approx','pvp-duel-unarmed','pvp-duel-streak','pvp-duel-contested',
       'pvp-match-win','pvp-match-zero-deaths','pvp-match-top-kb','pvp-match-rivalry','pvp-match-wsg','pvp-match-ab','pvp-match-av',
@@ -345,5 +599,6 @@ function chroniclesCriteria($,isFullEdit){
     for(let b=0;b<6;b++)if(mask&(1<<b))bgCount++;
     return (hk?1:0)+(perBg?bgCount*wins:(bgCount?wins:0));
   }
-  return {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint};
+  return {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint,
+    setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,updateInstanceHint};
 }

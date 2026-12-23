@@ -25,8 +25,17 @@ TYPES = {
     'pvp_milestone': (0,),
     'pvp_objective': (0,),
     'recipe_collection': (0,),
+    'instance_clear': (0,),
     'character_state': (1, 2, 3, 4, 5, 6),
 }
+
+INSTANCE_EXPANSIONS = {0: 'Classic', 1: 'TBC', 2: 'WotLK'}
+INSTANCE_TYPES = {1: 'Dungeon', 2: 'Raid'}
+INSTANCE_SIZE_MODES = ((0, 'At most'), (1, 'Exact'))
+INSTANCE_SIZE_MODE_NAMES = dict(INSTANCE_SIZE_MODES)
+INSTANCE_CLASS_MASK_ALL = 1535
+MAX_INSTANCE_BOSS_IDS = 64
+MAX_INSTANCE_SELECTOR_BYTES = 768
 
 RECIPE_PROFESSIONS = {
     171: 'Alchemy',
@@ -61,7 +70,7 @@ MAX_RECIPE_SPELL_IDS = 100
 MAX_RECIPE_SELECTOR_BYTES = 768
 
 
-CATEGORY_NAMES = {'fish': 'Fishing', 'visit': 'Exploration', 'boss': 'Dungeons', 'quest': 'Progression',
+CATEGORY_NAMES = {'fish': 'Fishing', 'visit': 'Exploration', 'boss': 'Dungeons & Raids', 'quest': 'Progression',
                   'hunt': 'Combat & Hunting', 'pvp': 'PvP', 'economy': 'Commerce', 'professions': 'Professions',
                   'archived': 'Archived'}
 
@@ -99,7 +108,7 @@ def display_text(payload, key, limit):
 
 
 PVP_EVENTS = {'pvp_kill', 'pvp_duel', 'pvp_match', 'pvp_milestone', 'pvp_objective'}
-FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct', 'recipe_collection'} | PVP_EVENTS
+FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct', 'recipe_collection', 'instance_clear'} | PVP_EVENTS
 
 
 def recipe_source_codes(mask):
@@ -289,11 +298,90 @@ def pvp_selector(payload, kind, goal):
     return ','.join(map(str, fields))
 
 
-def event_selector(payload, kind, goal, recipe_catalogue=None):
+def instance_key(map_id, difficulty, wing_id=0):
+    return f'{int(map_id)}:{int(difficulty)}:{int(wing_id)}'
+
+
+def instance_clear_selector(payload, goal, instance_catalogue=None):
+    selector = payload.get('event_filter')
+    if not isinstance(selector, str) or not selector:
+        raise ValueError('Choose a dungeon or raid and group size rules.')
+    if len(selector.encode('utf-8')) > MAX_INSTANCE_SELECTOR_BYTES:
+        raise ValueError(f'Instance clear filter exceeds the {MAX_INSTANCE_SELECTOR_BYTES}-byte server limit.')
+    head, sep, tail = selector.partition(';')
+    if not re.fullmatch(r'[0-9]{1,10}(?:,[0-9]{1,10}){6}', head):
+        raise ValueError('Choose a valid dungeon or raid, difficulty, group size, class, and max-level filter.')
+    map_id, difficulty, wing_id, size_mode, group_size, class_mask, max_level = map(int, head.split(','))
+    if not 1 <= map_id <= 65535:
+        raise ValueError('Choose a valid dungeon or raid map.')
+    if difficulty > 3:
+        raise ValueError('Choose a valid instance difficulty.')
+    if wing_id > 65535:
+        raise ValueError('Choose a valid instance wing.')
+    if size_mode not in (0, 1):
+        raise ValueError('Choose either At most or Exact group size mode.')
+    if not 1 <= group_size <= 40:
+        raise ValueError('Group size must be between 1 and 40.')
+    if (class_mask & ~INSTANCE_CLASS_MASK_ALL) != 0:
+        raise ValueError('Choose valid character classes.')
+    if max_level > 80:
+        raise ValueError('Maximum level must be between 0 (any) and 80.')
+    bosses = []
+    if sep:
+        if not tail or not re.fullmatch(r'[0-9]{1,10}(?:,[0-9]{1,10})*', tail):
+            raise ValueError('Enter comma-separated numeric boss encounter IDs.')
+        raw_bosses = list(map(int, tail.split(',')))
+        if 0 in raw_bosses or any(v > 65535 for v in raw_bosses):
+            raise ValueError('Boss encounter IDs must be valid positive integers.')
+        seen = set()
+        dupes = []
+        for eid in raw_bosses:
+            if eid in seen and eid not in dupes:
+                dupes.append(eid)
+            seen.add(eid)
+        if dupes:
+            raise ValueError('Duplicate boss encounter IDs are not allowed: ' + ', '.join(map(str, dupes)) + '.')
+        if len(raw_bosses) > MAX_INSTANCE_BOSS_IDS:
+            raise ValueError(f'Select at most {MAX_INSTANCE_BOSS_IDS} bosses.')
+        bosses = sorted(raw_bosses)
+    canonical = (f'{map_id},{difficulty},{wing_id},{size_mode},{group_size},{class_mask},{max_level}'
+                 + (';' + ','.join(map(str, bosses)) if bosses else ''))
+    if len(canonical.encode('utf-8')) > MAX_INSTANCE_SELECTOR_BYTES:
+        raise ValueError(f'Instance clear filter exceeds the {MAX_INSTANCE_SELECTOR_BYTES}-byte server limit.')
+    if instance_catalogue is not None:
+        if not instance_catalogue:
+            raise ValueError('Realm instance catalogue is unavailable. Populate instance_catalogue first.')
+        entry = instance_catalogue.get(instance_key(map_id, difficulty, wing_id))
+        if entry is None:
+            raise ValueError(
+                f'Instance ({map_id}, difficulty {difficulty}, wing {wing_id}) is not available on this realm.'
+            )
+        max_players = int(entry['max_players'])
+        if group_size > max_players:
+            raise ValueError(
+                f"Group size ({group_size}) exceeds the {max_players}-player limit for "
+                f"{entry['name']} ({entry['difficulty_label']})."
+            )
+        valid_boss_ids = {int(b['encounter_id']) for b in entry.get('bosses', ())}
+        if not valid_boss_ids:
+            raise ValueError(f"No bosses are catalogued for {entry['name']} ({entry['difficulty_label']}).")
+        if bosses:
+            mismatches = [str(eid) for eid in bosses if eid not in valid_boss_ids]
+            if mismatches:
+                raise ValueError(
+                    f"Boss encounter IDs not in {entry['name']} ({entry['difficulty_label']}): "
+                    + ', '.join(mismatches) + '.'
+                )
+    return canonical
+
+
+def event_selector(payload, kind, goal, recipe_catalogue=None, instance_catalogue=None):
     if kind in PVP_EVENTS:
         return pvp_selector(payload, kind, goal)
     if kind == 'recipe_collection':
         return recipe_selector(payload, goal, recipe_catalogue=recipe_catalogue)
+    if kind == 'instance_clear':
+        return instance_clear_selector(payload, goal, instance_catalogue=instance_catalogue)
     selector = payload.get('event_filter')
     if not isinstance(selector, str) or len(selector) > 768:
         raise ValueError('Choose valid zone, creature or fish filters.')
@@ -331,13 +419,14 @@ PROGRESS_EXISTS_SQL = (
     " OR EXISTS(SELECT 1 FROM azeroth_chronicles.hunt_discovery hd WHERE hd.id=d.id)"
     " OR EXISTS(SELECT 1 FROM azeroth_chronicles.pvp_discovery pd WHERE pd.id=d.id)"
     " OR EXISTS(SELECT 1 FROM azeroth_chronicles.pvp_target_count pt WHERE pt.id=d.id AND pt.amount>0)"
+    " OR EXISTS(SELECT 1 FROM azeroth_chronicles.instance_run_progress irp WHERE irp.id=d.id AND (irp.boss_mask>0 OR irp.completed=1))"
     " OR (d.kind='fish_total' AND EXISTS(SELECT 1 FROM azeroth_chronicles.fish_total ft WHERE ft.amount>0))"
     " OR (d.kind='fish_zones' AND EXISTS(SELECT 1 FROM azeroth_chronicles.fish_discovery fd WHERE fd.dimension='zone'))"
     " OR (d.kind='fish_species' AND EXISTS(SELECT 1 FROM azeroth_chronicles.fish_discovery fd WHERE fd.dimension='species')))"
 )
 
 
-def validate_rule(payload, allow_legacy=False, recipe_catalogue=None):
+def validate_rule(payload, allow_legacy=False, recipe_catalogue=None, instance_catalogue=None):
     kind = payload.get('kind')
     if allow_legacy and kind in ('visit', 'boss'):
         if payload.get('event_filter'):
@@ -354,7 +443,8 @@ def validate_rule(payload, allow_legacy=False, recipe_catalogue=None):
     if kind == 'fish_window' and target//1440 == target%1440:
         raise ValueError('Choose different start and end times.')
     caps = {'fish_zones': 200, 'fish_species': 200, 'fish': 65535, 'fish_window': 65535,
-            'fish_junk': 65535, 'fish_filtered': 65535, 'hunt_distinct': 500, 'recipe_collection': 5000}
+            'fish_junk': 65535, 'fish_filtered': 65535, 'hunt_distinct': 500, 'recipe_collection': 5000,
+            'instance_clear': 1000}
     cap = caps.get(kind, 1_000_000)
     if kind == 'character_state':
         cap = {1: 80, 5: 450}.get(target, cap)
@@ -364,11 +454,15 @@ def validate_rule(payload, allow_legacy=False, recipe_catalogue=None):
     if kind in FILTERED_EVENTS:
         if allow_legacy and kind == 'fish_filtered' and payload.get('event_filter') in (None, ''):
             return rule
-        rule['event_filter'] = event_selector(payload, kind, goal, recipe_catalogue=recipe_catalogue)
+        rule['event_filter'] = event_selector(
+            payload, kind, goal,
+            recipe_catalogue=recipe_catalogue,
+            instance_catalogue=instance_catalogue,
+        )
     return rule
 
 
-def validated(payload, recipe_catalogue=None):
+def validated(payload, recipe_catalogue=None, instance_catalogue=None):
     action = payload.get('action')
     if action == 'reorder':
         return reorder_request(payload)
@@ -384,7 +478,8 @@ def validated(payload, recipe_catalogue=None):
             raise ValueError('Use an in-game icon texture name.')
     if action == 'edit' and 'expected_revision' in payload:
         item['expected_revision'] = bounded(payload, 'expected_revision', 1, 65534)
-        item.update(validate_rule(payload, allow_legacy=True, recipe_catalogue=recipe_catalogue))
+        item.update(validate_rule(payload, allow_legacy=True, recipe_catalogue=recipe_catalogue,
+                                  instance_catalogue=instance_catalogue))
     if action == 'duplicate':
         item.update(goal=bounded(payload, 'goal', 1, 1_000_000),
                     points=bounded(payload, 'points', 0, 250),
@@ -395,7 +490,8 @@ def validated(payload, recipe_catalogue=None):
         if payload.get('objective') not in (None, ''):
             item['objective'] = display_text(payload, 'objective', 220)
     if action == 'create':
-        item.update(validate_rule(payload, allow_legacy=False, recipe_catalogue=recipe_catalogue))
+        item.update(validate_rule(payload, allow_legacy=False, recipe_catalogue=recipe_catalogue,
+                                  instance_catalogue=instance_catalogue))
     return item
 
 
@@ -422,6 +518,157 @@ COMMIT;""")
     }
 
 
+def build_instance_catalogue(rows):
+    """Assemble keyed instance -> ordered bosses map from SQL JSON_OBJECT rows."""
+    catalogue = {}
+    for r in rows:
+        if r.get('row') == 'instance':
+            key = instance_key(r['map_id'], r['difficulty'], r.get('wing_id', 0))
+            exp = int(r['expansion'])
+            itype = int(r['instance_type'])
+            catalogue[key] = {
+                'key': key,
+                'map_id': int(r['map_id']),
+                'difficulty': int(r['difficulty']),
+                'wing_id': int(r.get('wing_id', 0)),
+                'instance_type': itype,
+                'type_label': INSTANCE_TYPES.get(itype, 'Instance'),
+                'expansion': exp,
+                'expansion_label': INSTANCE_EXPANSIONS.get(exp, 'Unknown'),
+                'max_players': int(r['max_players']),
+                'name': str(r['name']),
+                'difficulty_label': str(r['difficulty_label']),
+                'bosses': [],
+            }
+    for r in rows:
+        if r.get('row') == 'instance_boss':
+            key = instance_key(r['map_id'], r['difficulty'], r.get('wing_id', 0))
+            inst = catalogue.get(key)
+            if inst is None:
+                continue
+            role = int(r.get('boss_role', 0))
+            inst['bosses'].append({
+                'encounter_id': int(r['encounter_id']),
+                'order_index': int(r['order_index']),
+                'bit_index': int(r['bit_index']),
+                'name': str(r['name']),
+                'credit_type': int(r['credit_type']),
+                'credit_entry': int(r['credit_entry']),
+                'boss_role': role,
+                'is_final_boss': role == 1,
+                'is_bonus_boss': role == 2,
+            })
+    for inst in catalogue.values():
+        inst['bosses'].sort(key=lambda b: (b['order_index'], b['encounter_id']))
+        inst['boss_count'] = len(inst['bosses'])
+        inst['final_boss_names'] = [b['name'] for b in inst['bosses'] if b['is_final_boss']]
+    return catalogue
+
+
+def read_instance_catalogue(reader=read_inventory_sql):
+    rows = reader(PREFIX + """
+SELECT JSON_OBJECT('row','instance','map_id',map_id,'difficulty',difficulty,'wing_id',wing_id,
+ 'instance_type',instance_type,'expansion',expansion,'max_players',max_players,
+ 'name',name,'difficulty_label',difficulty_label)
+FROM azeroth_chronicles.instance_catalogue ORDER BY expansion,instance_type,name,wing_id,difficulty;
+SELECT JSON_OBJECT('row','instance_boss','map_id',map_id,'difficulty',difficulty,'wing_id',wing_id,
+ 'encounter_id',encounter_id,'order_index',order_index,'bit_index',bit_index,
+ 'name',boss_name,'credit_type',credit_type,'credit_entry',credit_entry,'boss_role',boss_role)
+FROM azeroth_chronicles.instance_boss_catalogue ORDER BY map_id,difficulty,wing_id,order_index,encounter_id;
+COMMIT;""")
+    return build_instance_catalogue(rows)
+
+
+class InstanceCatalogueProvider:
+    """In-memory cached read-only provider for realm dungeon/raid & boss catalogues."""
+
+    def __init__(self, loader=None):
+        self._loader = loader
+        self._cache = None
+
+    def clear_cache(self):
+        self._cache = None
+
+    def _catalogue(self):
+        if self._cache is None:
+            loader = self._loader or read_instance_catalogue
+            self._cache = loader()
+        return self._cache
+
+    def list_instances(self, expansion=None, instance_type=None, query=None):
+        realm = realm_id()
+        if not realm:
+            raise DatabaseError('Chronicles is not configured for this realm.')
+        cat = self._catalogue()
+        if expansion is not None and expansion not in INSTANCE_EXPANSIONS:
+            raise ValueError('expansion must be 0 (Classic), 1 (TBC), or 2 (WotLK).')
+        if instance_type is not None and instance_type not in INSTANCE_TYPES:
+            raise ValueError('type must be dungeon (1) or raid (2).')
+        needle = (query or '').strip().casefold()
+        items = []
+        for entry in cat.values():
+            if expansion is not None and entry['expansion'] != expansion:
+                continue
+            if instance_type is not None and entry['instance_type'] != instance_type:
+                continue
+            if needle and needle not in entry['name'].casefold() and needle not in entry['difficulty_label'].casefold():
+                continue
+            items.append({
+                'key': entry['key'],
+                'map_id': entry['map_id'],
+                'difficulty': entry['difficulty'],
+                'wing_id': entry['wing_id'],
+                'name': entry['name'],
+                'difficulty_label': entry['difficulty_label'],
+                'instance_type': entry['instance_type'],
+                'type_label': entry['type_label'],
+                'expansion': entry['expansion'],
+                'expansion_label': entry['expansion_label'],
+                'max_players': entry['max_players'],
+                'boss_count': entry['boss_count'],
+                'final_boss_names': entry['final_boss_names'],
+            })
+        items.sort(key=lambda e: (e['expansion'], e['instance_type'], e['name'].casefold(), e['wing_id'], e['difficulty']))
+        return {
+            'realm': realm,
+            'total_count': len(items),
+            'instances': items,
+        }
+
+    def list_bosses(self, map_id, difficulty, wing_id=0):
+        realm = realm_id()
+        if not realm:
+            raise DatabaseError('Chronicles is not configured for this realm.')
+        if type(map_id) is not int or not 1 <= map_id <= 65535:
+            raise ValueError('map_id must be a positive integer.')
+        if type(difficulty) is not int or not 0 <= difficulty <= 3:
+            raise ValueError('difficulty must be between 0 and 3.')
+        if type(wing_id) is not int or not 0 <= wing_id <= 65535:
+            raise ValueError('wing_id must be between 0 and 65535.')
+        cat = self._catalogue()
+        entry = cat.get(instance_key(map_id, difficulty, wing_id))
+        if entry is None:
+            raise LookupError(f'Instance ({map_id}, difficulty {difficulty}, wing {wing_id}) not found on this realm.')
+        return {
+            'realm': realm,
+            'instance': {
+                'key': entry['key'],
+                'map_id': entry['map_id'],
+                'difficulty': entry['difficulty'],
+                'wing_id': entry['wing_id'],
+                'name': entry['name'],
+                'difficulty_label': entry['difficulty_label'],
+                'instance_type': entry['instance_type'],
+                'type_label': entry['type_label'],
+                'expansion': entry['expansion'],
+                'expansion_label': entry['expansion_label'],
+                'max_players': entry['max_players'],
+            },
+            'total_count': len(entry['bosses']),
+            'bosses': entry['bosses'],
+        }
+
+
 def read_catalogue(reader=read_inventory_sql):
     realm = realm_id()
     if not realm:
@@ -445,13 +692,23 @@ WHERE status='pending' OR id IN (SELECT id FROM (
 ORDER BY id DESC;
 SELECT JSON_OBJECT('row','recipe','id',spell_id,'skill',skill_id,'mask',source_mask)
 FROM azeroth_chronicles.recipe_catalogue ORDER BY spell_id;
+SELECT JSON_OBJECT('row','instance','map_id',map_id,'difficulty',difficulty,'wing_id',wing_id,
+ 'instance_type',instance_type,'expansion',expansion,'max_players',max_players,
+ 'name',name,'difficulty_label',difficulty_label)
+FROM azeroth_chronicles.instance_catalogue ORDER BY expansion,instance_type,name,wing_id,difficulty;
+SELECT JSON_OBJECT('row','instance_boss','map_id',map_id,'difficulty',difficulty,'wing_id',wing_id,
+ 'encounter_id',encounter_id,'order_index',order_index,'bit_index',bit_index,
+ 'name',boss_name,'credit_type',credit_type,'credit_entry',credit_entry,'boss_role',boss_role)
+FROM azeroth_chronicles.instance_boss_catalogue ORDER BY map_id,difficulty,wing_id,order_index,encounter_id;
 COMMIT;""")
     if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):
         raise DatabaseError('Chronicles editor realm mismatch.')
     recipe_catalogue = {str(r['id']): [int(r['skill']), int(r['mask'])] for r in rows if r.get('row') == 'recipe'}
+    instance_catalogue = build_instance_catalogue(rows)
     return {'realm': realm, 'definitions': [r for r in rows if r.get('row') == 'definition'],
             'requests': [r for r in rows if r.get('row') == 'request'],
             'recipeCatalogue': recipe_catalogue,
+            'instanceCatalogue': instance_catalogue,
             'canPublish': bool((os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DOCKER') or
                                 os.environ.get('JOURNEY_HUB_CHRONICLES_CATALOGUE_DEFAULTS')))}
 
@@ -482,13 +739,20 @@ def sql_value(value):
     return str(value) if type(value) is int else "CONVERT(0x"+value.encode().hex()+" USING utf8mb4)"
 
 
-def submit(payload, run=subprocess.run, recipe_catalogue=None, reader=read_inventory_sql):
+def submit(payload, run=subprocess.run, recipe_catalogue=None, instance_catalogue=None, reader=read_inventory_sql):
     batch = isinstance(payload, list)
     raw_items = payload if batch else [payload]
     needs_recipes = any(isinstance(item, dict) and item.get('kind') == 'recipe_collection' for item in raw_items)
+    needs_instances = any(isinstance(item, dict) and item.get('kind') == 'instance_clear' for item in raw_items)
     if needs_recipes and recipe_catalogue is None:
         recipe_catalogue = read_recipe_catalogue(reader)
-    items = [validated(item, recipe_catalogue=recipe_catalogue if item.get('kind') == 'recipe_collection' else None)
+    if needs_instances and instance_catalogue is None:
+        instance_catalogue = read_instance_catalogue(reader)
+    items = [validated(
+                item,
+                recipe_catalogue=recipe_catalogue if item.get('kind') == 'recipe_collection' else None,
+                instance_catalogue=instance_catalogue if item.get('kind') == 'instance_clear' else None,
+             )
              for item in raw_items]
     realm = realm_id()
     if not realm:

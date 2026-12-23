@@ -69,9 +69,14 @@
 #event-filters .event-filter-grid{
  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%, 13rem),1fr));gap:.75rem 1rem
 }
-#event-filters #hunt-filters,#event-filters #pvp-kill-filters,#event-filters #pvp-duel-filters,#event-filters #pvp-match-filters,#event-filters #pvp-milestone-filters,#event-filters #pvp-objective-filters,#event-filters #recipe-filters{display:contents}
-#event-filters .recipe-spells-field{grid-column:span 2}
-#event-filters #recipe-hint{grid-column:1/-1}
+#event-filters #hunt-filters,#event-filters #pvp-kill-filters,#event-filters #pvp-duel-filters,#event-filters #pvp-match-filters,#event-filters #pvp-milestone-filters,#event-filters #pvp-objective-filters,#event-filters #recipe-filters,#event-filters #instance-clear-filters{display:contents}
+#event-filters .recipe-spells-field,#event-filters .instance-select-field{grid-column:span 2}
+#event-filters #recipe-hint,#event-filters #ic-hint{grid-column:1/-1;font-size:.86rem;color:var(--chron-gold)}
+#event-filters .instance-boss-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(14rem,1fr));gap:.35rem .85rem}
+#event-filters .instance-boss-item{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+#event-filters .boss-badge{display:inline-block;padding:.05rem .38rem;border-radius:3px;font-size:.72rem;font-weight:600;letter-spacing:.03em;vertical-align:middle}
+#event-filters .boss-badge-final{background:#bd9e5833;border:1px solid var(--chron-gold);color:var(--chron-gold)}
+#event-filters .boss-badge-bonus{background:#51705b40;border:1px solid #81c6bf;color:#81c6bf}
 #event-filters :is(input,select){width:100%;max-width:none;min-width:0;box-sizing:border-box}
 #event-filters input[type=checkbox]{width:auto;flex:none;margin:0;accent-color:var(--chron-gold)}
 #event-filters .event-filter-checkbox{flex-direction:row;align-items:center;align-self:center}

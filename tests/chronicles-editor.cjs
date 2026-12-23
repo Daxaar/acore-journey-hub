@@ -25,8 +25,8 @@ async function fetch(path,options){
     {definition_id:1,revision,has_progress:false}:{definitions:[row],requests,canPublish:true,live:{state:"ready"}};
   return {ok:true,json:async()=>data};
 }
-const context=vm.createContext({document:{getElementById:field,createElement:element},
-  Option:class {},fetch});
+const context=vm.createContext({document:{getElementById:field,createElement:element,createTextNode:t=>({textContent:t})},
+  Option:class {constructor(title,value){this.title=title;this.value=value;}},fetch});
 const run=file=>vm.runInContext(fs.readFileSync('static/'+file+'.js','utf8'),context);
 async function test(){
   field('action').value='create';
@@ -35,11 +35,16 @@ async function test(){
   const html=fs.readFileSync('static/chronicles-manage.html','utf8');
   const boxes=Array.from(html.matchAll(/data-class-bit="(\d+)"/g),m=>({dataset:{classBit:m[1]}}));
   field('pvp-kill-classes').querySelectorAll=()=>boxes;
+  const icBoxes=Array.from(html.matchAll(/data-ic-class-bit="(\d+)"/g),m=>({dataset:{icClassBit:m[1]}}));
+  field('ic-classes').querySelectorAll=()=>icBoxes;
   field('event-zone').options=[{value:'0'}];
   for(const [kind,goal,encoded,valid] of require('./chronicles-selectors.json').concat([
     ['hunt_count',3,'33,1,1,0,10,20;1,20,3,18',true],['fish_filtered',1,'38,0,0,123',true],
     ['recipe_collection',2,'164,2;7001,7002',true],['recipe_collection',1,'165,0',true],
-    ['recipe_collection',3,'164,2;7001,7002',false],['recipe_collection',1,'186,0',false]
+    ['recipe_collection',3,'164,2;7001,7002',false],['recipe_collection',1,'186,0',false],
+    ['instance_clear',1,'36,0,0,1,1,1,22',true],['instance_clear',1,'36,0,0,0,2,17,22;161,167',true],
+    ['instance_clear',1,'189,0,165,0,2,0,40;447',true],['instance_clear',1,'36,0,0,2,1,0,0',false],
+    ['instance_clear',1,'36,0,0,0,1,512,0',false],['instance_clear',1,'36,0,0,0,1,0,81',false]
   ])){
     controls.resetEventFilters(kind);
     const roundTrip=()=>{

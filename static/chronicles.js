@@ -1,7 +1,7 @@
 'use strict';
 (() => {
   const el=id=>document.getElementById(id);
-  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',hunt:'Combat & Hunting',pvp:'PvP',quest:'Progression',economy:'Commerce',professions:'Professions',archived:'Archived'};
+  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons & Raids',hunt:'Combat & Hunting',pvp:'PvP',quest:'Progression',economy:'Commerce',professions:'Professions',archived:'Archived'};
   const expanded=new Set();
   let groups=[], fallback=[], selected='', category='', board=null;
   let rosterVersion=0,boardVersion=0,busy=0,signature='';
@@ -48,7 +48,7 @@
     const name=node(main,'div',null,'achievement-name');
     node(name,'h3',a.title);
     const description=node(name,'p',a.text);
-    if(a.type==='boss'){
+    if(a.type==='boss'&&a.target){
       const ref=wowheadLink('↗','npc',a.target);
       ref.setAttribute('aria-label','Look up this boss on Wowhead');
       description.append(' ',ref);

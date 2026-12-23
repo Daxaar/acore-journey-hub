@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage achievements · Azeroth Chronicles</title><link rel="icon" href="/emblem.svg">
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=8"><link rel="stylesheet" href="/recipe-list.css?v=1">
-<script src="/appearance.js"></script><script src="/item-tooltip.js" defer></script><script src="/recipe-list.js?v=1" defer></script><script src="/chronicles-criteria.js?v=2" defer></script><script src="/chronicles-recipe-picker.js?v=1" defer></script><script src="/chronicles-manage.js?v=15" defer></script></head>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=9"><link rel="stylesheet" href="/recipe-list.css?v=1">
+<script src="/appearance.js"></script><script src="/item-tooltip.js" defer></script><script src="/recipe-list.js?v=1" defer></script><script src="/chronicles-criteria.js?v=3" defer></script><script src="/chronicles-recipe-picker.js?v=1" defer></script><script src="/chronicles-manage.js?v=16" defer></script></head>
 <body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
 <div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
 <nav class="page-nav" aria-label="Pages">
@@ -206,6 +206,48 @@
 <label class="recipe-spells-field">Recipe spell IDs
 <span class="recipe-spells-control"><input id="recipe-spells" inputmode="text" maxlength="740" placeholder="Optional, comma-separated (max 100)"><button id="recipe-picker-open" type="button" class="subtle-button">Select recipes…</button></span></label>
 <small id="recipe-hint" role="status"></small>
+</span>
+<span id="instance-clear-filters" hidden>
+<label>Expansion filter <select id="ic-expansion">
+<option value="">All expansions</option><option value="0">Classic</option><option value="1">TBC</option><option value="2">WotLK</option></select></label>
+<label>Instance type <select id="ic-type">
+<option value="">Dungeons &amp; Raids</option><option value="1">Dungeons only</option><option value="2">Raids only</option></select></label>
+<label class="instance-select-field">Dungeon or raid <select id="ic-instance"></select></label>
+<label>Difficulty <select id="ic-difficulty"></select></label>
+<label>Group size rule <select id="ic-size-mode">
+<option value="0">At most N players/bots</option><option value="1">Exactly N players/bots</option></select></label>
+<label>Group size (players &amp; bots) <input id="ic-group-size" type="number" min="1" max="40" value="1"></label>
+<label>Maximum level <input id="ic-max-level" type="number" min="1" max="80" placeholder="Any level" aria-describedby="ic-level-hint">
+<small id="ic-level-hint">Inclusive before kill XP. Checked across the whole party/raid.</small></label>
+<div class="pvp-class-group">
+<div class="pvp-class-head"><span>Allowed classes in group (leave all unchecked for any classes)</span>
+<span class="pvp-class-actions">
+<button type="button" id="ic-class-any">Any</button>
+<button type="button" id="ic-class-classic">Classic 9</button>
+<button type="button" id="ic-class-all">All 10</button>
+</span></div>
+<div class="pvp-class-grid" id="ic-classes">
+<label class="event-filter-checkbox"><input type="checkbox" data-ic-class-bit="1"> Warrior</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-ic-class-bit="2"> Paladin</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-ic-class-bit="4"> Hunter</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-ic-class-bit="8"> Rogue</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-ic-class-bit="16"> Priest</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-ic-class-bit="32"> Death Knight</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-ic-class-bit="64"> Shaman</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-ic-class-bit="128"> Mage</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-ic-class-bit="256"> Warlock</label>
+<label class="event-filter-checkbox"><input type="checkbox" data-ic-class-bit="1024"> Druid</label>
+</div>
+</div>
+<div class="pvp-class-group instance-boss-group">
+<div class="pvp-class-head"><span>Bosses (leave all unchecked to require clearing all bosses in one run)</span>
+<span class="pvp-class-actions">
+<button type="button" id="ic-boss-all">All bosses (clear)</button>
+<button type="button" id="ic-boss-final">Final boss only</button>
+</span></div>
+<div class="instance-boss-grid" id="ic-bosses"></div>
+</div>
+<small id="ic-hint" role="status"></small>
 </span>
 </div>
 </fieldset>

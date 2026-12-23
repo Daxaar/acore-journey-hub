@@ -348,6 +348,122 @@ class ChronicleManagementTests(unittest.TestCase):
             self.assertEqual(chronicles_sync.incoming(good_payload), {'ok': True})
             mock_submit.assert_called_once()
 
+    def test_instance_clear_validation_checklist_and_a3_sync(self):
+        import chronicles_sync
+        deadmines = {
+            'key': '36:0:0', 'map_id': 36, 'difficulty': 0, 'wing_id': 0,
+            'instance_type': 1, 'type_label': 'Dungeon', 'expansion': 0, 'expansion_label': 'Classic',
+            'max_players': 5, 'name': 'Deadmines', 'difficulty_label': 'Normal', 'boss_count': 3,
+            'final_boss_names': ['Edwin VanCleef'],
+            'bosses': [
+                {'encounter_id': 161, 'order_index': 0, 'bit_index': 0, 'name': "Rhahk'zor",
+                 'credit_type': 0, 'credit_entry': 644, 'boss_role': 0, 'is_final_boss': False, 'is_bonus_boss': False},
+                {'encounter_id': 164, 'order_index': 3000, 'bit_index': 3, 'name': 'Mr. Smite',
+                 'credit_type': 0, 'credit_entry': 646, 'boss_role': 0, 'is_final_boss': False, 'is_bonus_boss': False},
+                {'encounter_id': 167, 'order_index': 6000, 'bit_index': 6, 'name': 'Edwin VanCleef',
+                 'credit_type': 0, 'credit_entry': 639, 'boss_role': 1, 'is_final_boss': True, 'is_bonus_boss': False},
+            ],
+        }
+        sm_lib = {
+            'key': '189:0:165', 'map_id': 189, 'difficulty': 0, 'wing_id': 165,
+            'instance_type': 1, 'type_label': 'Dungeon', 'expansion': 0, 'expansion_label': 'Classic',
+            'max_players': 5, 'name': 'Scarlet Monastery - Library', 'difficulty_label': 'Normal', 'boss_count': 2,
+            'final_boss_names': ['Arcanist Doan'],
+            'bosses': [
+                {'encounter_id': 446, 'order_index': 2000, 'bit_index': 2, 'name': 'Houndmaster Loksey',
+                 'credit_type': 0, 'credit_entry': 3974, 'boss_role': 0, 'is_final_boss': False, 'is_bonus_boss': False},
+                {'encounter_id': 447, 'order_index': 3000, 'bit_index': 3, 'name': 'Arcanist Doan',
+                 'credit_type': 0, 'credit_entry': 6487, 'boss_role': 1, 'is_final_boss': True, 'is_bonus_boss': False},
+            ],
+        }
+        a2_cat = {'36:0:0': deadmines, '189:0:165': sm_lib}
+        a3_cat = {'36:0:0': deadmines}
+        base = dict(action='create', title='Deadmines Solo', objective='Clear Deadmines solo.',
+                    icon='INV_Misc_Bandana_03', minutes=30, kind='instance_clear', target=0, goal=1, points=20)
+
+        # Valid selectors: full clear (no boss list), explicit boss subset (sorted canonically),
+        # exact vs at-most, warrior-only class mask, max level 22, split wing.
+        self.assertEqual(
+            management.validated({**base, 'event_filter': '36,0,0,1,1,1,22'}, instance_catalogue=a2_cat)['event_filter'],
+            '36,0,0,1,1,1,22',
+        )
+        self.assertEqual(
+            management.validated({**base, 'event_filter': '36,0,0,0,2,17,22;167,161'}, instance_catalogue=a2_cat)['event_filter'],
+            '36,0,0,0,2,17,22;161,167',
+        )
+        self.assertEqual(
+            management.validated({**base, 'event_filter': '189,0,165,0,2,0,40;447'}, instance_catalogue=a2_cat)['event_filter'],
+            '189,0,165,0,2,0,40;447',
+        )
+
+        # Invalid selectors rejected cleanly
+        for bad in (
+            '36,0,0,2,1,0,0',        # invalid size_mode
+            '36,0,0,0,0,0,0',        # group_size 0
+            '36,0,0,0,6,0,0',        # group_size > 5 max_players for Deadmines
+            '36,0,0,0,1,512,0',      # unused class 10 bit
+            '36,0,0,0,1,0,81',       # max_level > 80
+            '36,0,0,0,1,0,0;167,167',# duplicate boss ID
+            '36,0,0,0,1,0,0;999',    # boss not in Deadmines
+            '999,0,0,0,1,0,0',       # unknown instance
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                management.validated({**base, 'event_filter': bad}, instance_catalogue=a2_cat)
+
+        # Board boss checklist renders live in-progress boss_mask and earned state with Final boss marker
+        rows = [
+            dict(kind='character', guid=1, name='Hero', realm=2, running=1, totalKills=0),
+            dict(kind='card', id=200, rule_kind='instance_clear', event_filter='36,0,0,1,1,1,22',
+                 type='boss', title='Deadmines Solo', text='Clear all bosses solo.', icon='INV_Misc_Bandana_03',
+                 goal=1, target=0, minutes=30, points=20, amount=0, player=None, assisted=None, credited=0,
+                 available=1, retired=0),
+            dict(kind='instance_run', id=200, instance_id=501, boss_mask=(1 << 0) | (1 << 3), completed=0),
+            dict(kind='instance_boss_meta', map_id=36, difficulty=0, wing_id=0, encounter_id=161,
+                 order_index=0, bit_index=0, name="Rhahk'zor", boss_role=0),
+            dict(kind='instance_boss_meta', map_id=36, difficulty=0, wing_id=0, encounter_id=164,
+                 order_index=3000, bit_index=3, name='Mr. Smite', boss_role=0),
+            dict(kind='instance_boss_meta', map_id=36, difficulty=0, wing_id=0, encounter_id=167,
+                 order_index=6000, bit_index=6, name='Edwin VanCleef', boss_role=1),
+        ]
+        board = chronicles.board_rows(rows, 2)
+        crit = board['cards'][0]['criteria']
+        self.assertEqual([(c['label'], c['done']) for c in crit], [
+            ("Rhahk'zor", True),
+            ('Mr. Smite', True),
+            ('Edwin VanCleef (Final boss)', False),
+        ])
+
+        # A2 -> A3 sync validates instance_clear against A3's instanceCatalogue
+        a2_defs = [
+            dict(id=1, revision=1, title='Gone Fishing', objective='Catch a fish.', kind='fish', target=0,
+                 goal=1, points=5, icon='INV_Misc_Fish_02', minutes=5, display_order=0, event_filter='', retired=False),
+            dict(id=2, revision=1, title='Deadmines Solo', objective='Clear Deadmines solo.',
+                 kind='instance_clear', target=0, goal=1, points=20, icon='INV_Misc_Bandana_03', minutes=30,
+                 display_order=0, event_filter='36,0,0,1,1,1,22;167', retired=False),
+            dict(id=3, revision=1, title='SM Library Duo', objective='Clear SM Library with 2.',
+                 kind='instance_clear', target=0, goal=1, points=20, icon='INV_Misc_Book_09', minutes=30,
+                 display_order=0, event_filter='189,0,165,0,2,0,40;447', retired=False),
+        ]
+        target = {'definitions': [a2_defs[0]], 'requests': [], 'instanceCatalogue': a3_cat}
+        changes = chronicles_sync.plan({'definitions': a2_defs, 'requests': []}, target)
+        self.assertEqual([c['id'] for c in changes], [2, 3])
+        self.assertEqual(changes[0]['error'], '')
+        self.assertIn('189', changes[1]['error'])
+        self.assertEqual(chronicles_sync.category(a2_defs[1]), 'boss')
+
+        with patch.dict('os.environ', {'JOURNEY_HUB_CHRONICLES_REALM': '3'}), \
+                patch.object(chronicles_sync, 'read_catalogue', return_value={**target, 'realm': 3}), \
+                patch.object(chronicles_sync, 'submit', return_value={'ok': True}) as mock_submit:
+            bad_payload = dict(target=chronicles_sync.catalogue_version({**target, 'realm': 3}),
+                               actions=changes[1]['actions'])
+            with self.assertRaisesRegex(ValueError, '189'):
+                chronicles_sync.incoming(bad_payload)
+            mock_submit.assert_not_called()
+            good_payload = dict(target=chronicles_sync.catalogue_version({**target, 'realm': 3}),
+                                actions=changes[0]['actions'])
+            self.assertEqual(chronicles_sync.incoming(good_payload), {'ok': True})
+            mock_submit.assert_called_once()
+
 
 
 

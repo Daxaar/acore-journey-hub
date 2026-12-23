@@ -17,9 +17,10 @@
     pvp_milestone:['PvP milestone (HKs + BG wins)',[]],
     pvp_objective:['World PvP objectives, loot & raids',[]],
     recipe_collection:['Crafting Recipe Collection',[]],
+    instance_clear:['Dungeon or raid clear challenge',[]],
     character_state:['Saved character progress',[[1,'Level'],[2,'Gold held'],[3,'Played days'],[4,'Distinct quests'],[5,'Lowest base Fishing, Cooking and First Aid skill'],[6,'Lifetime honorable kills']]]
   };
-  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons',hunt:'Combat & Hunting',pvp:'PvP',quest:'Progression',
+  const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons & Raids',hunt:'Combat & Hunting',pvp:'PvP',quest:'Progression',
     economy:'Commerce',professions:'Professions',archived:'Archived',withheld:'Withheld'};
   const drafts=new Map();
   let pendingOrders=new Map();
@@ -29,7 +30,8 @@
   let progressCheckSeq=0, progressLoading=false, progressError="";
   let token='', definitions=[], canPublish=false;
   const correctionTypes = new Set([...Object.keys(types).filter(k=>k!=='pvp_milestone'),'fish_filtered']);
-  const {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint} =
+  const {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint,
+    setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,updateInstanceHint} =
     chroniclesCriteria($,isFullEdit);
   const recipePicker=typeof window!=='undefined'&&window.chroniclesRecipePicker?
     window.chroniclesRecipePicker($,{request,onApply:()=>updateRecipeHint(true)}):{clearCache(){},close(){}};
@@ -339,6 +341,7 @@
     if(achievement.kind.startsWith('hunt_'))return 'hunt';
     if(achievement.kind.startsWith('pvp_'))return 'pvp';
     if(achievement.kind==='recipe_collection')return 'professions';
+    if(achievement.kind==='instance_clear')return 'boss';
     if(achievement.kind==='visit'||achievement.kind==='boss')return achievement.kind;
     if(achievement.kind==='character_state'){
       if(achievement.target===2)return 'economy';
@@ -582,6 +585,7 @@
       const data=await request('/api/chronicles/manage');
       definitions=data.definitions;
       setRecipeCatalogue(data.recipeCatalogue);
+      setInstanceCatalogue(data.instanceCatalogue);
       showPublication(data);
       pendingOrders=new Map(data.requests.filter(item=>item.action==='reorder'&&item.status==='pending')
         .map(item=>[item.category,(item.ordering.split(':')[1]||'').split(',').map(Number)]));
@@ -722,6 +726,19 @@
   $('recipe-source').addEventListener('change',()=>updateRecipeHint(false));
   $('recipe-spells').addEventListener('input',()=>updateRecipeHint(true));
   $('goal').addEventListener('input',()=>updateRecipeHint(false));
+  if($('ic-expansion'))$('ic-expansion').addEventListener('change',()=>populateInstanceSelect());
+  if($('ic-type'))$('ic-type').addEventListener('change',()=>populateInstanceSelect());
+  if($('ic-instance'))$('ic-instance').addEventListener('change',()=>{clearBossSelection();populateInstanceDifficulties();});
+  if($('ic-difficulty'))$('ic-difficulty').addEventListener('change',()=>{clearBossSelection();});
+  if($('ic-size-mode'))$('ic-size-mode').addEventListener('change',updateInstanceHint);
+  if($('ic-group-size'))$('ic-group-size').addEventListener('input',updateInstanceHint);
+  if($('ic-max-level'))$('ic-max-level').addEventListener('input',updateInstanceHint);
+  if($('ic-classes'))$('ic-classes').addEventListener('change',updateInstanceHint);
+  if($('ic-class-any'))$('ic-class-any').onclick=()=>{setInstanceClassMask(0);updateInstanceHint();};
+  if($('ic-class-classic'))$('ic-class-classic').onclick=()=>{setInstanceClassMask(1503);updateInstanceHint();};
+  if($('ic-class-all'))$('ic-class-all').onclick=()=>{setInstanceClassMask(1535);updateInstanceHint();};
+  if($('ic-boss-all'))$('ic-boss-all').onclick=clearBossSelection;
+  if($('ic-boss-final'))$('ic-boss-final').onclick=selectFinalBossOnly;
   $('catalogue-create').onclick=()=>{
     $('action').value='create';
     for(const key of ['title','objective','display-order'])$(key).value='';

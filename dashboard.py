@@ -392,6 +392,7 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
     identity = ServerIdentity()
     token = secrets.token_urlsafe(32)
     chronicle_realm = chronicles.realm_id()
+    instance_catalogue = chronicles_management.InstanceCatalogueProvider()
     chronicle_reads = (chronicles.ReadTelemetry(chronicle_realm)
                        if chronicle_realm in (2, 3) and os.environ.get('JOURNEY_HUB_CHRONICLES_TELEMETRY', '1') != '0'
                        else None)
@@ -903,6 +904,59 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 except ValueError as exc:self.json_response(400,{'ok':False,'error':str(exc)})
                 except DatabaseError:self.json_response(503,{'ok':False,'error':'Guild membership is unavailable.'})
                 except (OSError,KeyError,TypeError):self.json_response(503,{'ok':False,'error':'Live snapshot unavailable or invalid.'})
+            elif path == '/api/chronicles/instances':
+                try:
+                    params = parse_qs(urlsplit(self.path).query, keep_blank_values=False)
+                    unknown = set(params) - {'expansion', 'type', 'q'}
+                    if unknown:
+                        raise ValueError('Unknown query parameter: ' + ', '.join(sorted(unknown)) + '.')
+                    exp = None
+                    if 'expansion' in params:
+                        raw_exp = params['expansion'][0].strip()
+                        if not raw_exp.isdecimal():
+                            raise ValueError('expansion must be 0 (Classic), 1 (TBC), or 2 (WotLK).')
+                        exp = int(raw_exp)
+                    itype = None
+                    if 'type' in params:
+                        raw_type = params['type'][0].strip().casefold()
+                        if raw_type in ('1', 'dungeon'):
+                            itype = 1
+                        elif raw_type in ('2', 'raid'):
+                            itype = 2
+                        else:
+                            raise ValueError('type must be dungeon (1) or raid (2).')
+                    query = params['q'][0].strip() if 'q' in params else None
+                    if query and len(query) > 100:
+                        raise ValueError('q must be at most 100 characters.')
+                    self.json_response(200, instance_catalogue.list_instances(
+                        expansion=exp, instance_type=itype, query=query
+                    ))
+                except ValueError as exc:
+                    self.json_response(400, {'error': str(exc)})
+                except (DatabaseError, OSError):
+                    self.json_response(503, {'error': 'Chronicles instance catalogue is unavailable on this realm.'})
+            elif path == '/api/chronicles/instance-bosses':
+                try:
+                    params = parse_qs(urlsplit(self.path).query, keep_blank_values=False)
+                    unknown = set(params) - {'map_id', 'difficulty', 'wing_id'}
+                    if unknown:
+                        raise ValueError('Unknown query parameter: ' + ', '.join(sorted(unknown)) + '.')
+                    if 'map_id' not in params or 'difficulty' not in params:
+                        raise ValueError('map_id and difficulty are required query parameters.')
+                    raw_map = params['map_id'][0].strip()
+                    raw_diff = params['difficulty'][0].strip()
+                    raw_wing = params['wing_id'][0].strip() if 'wing_id' in params else '0'
+                    if not raw_map.isdecimal() or not raw_diff.isdecimal() or not raw_wing.isdecimal():
+                        raise ValueError('map_id, difficulty, and wing_id must be non-negative integers.')
+                    self.json_response(200, instance_catalogue.list_bosses(
+                        int(raw_map), int(raw_diff), int(raw_wing)
+                    ))
+                except ValueError as exc:
+                    self.json_response(400, {'error': str(exc)})
+                except LookupError as exc:
+                    self.json_response(404, {'error': str(exc)})
+                except (DatabaseError, OSError):
+                    self.json_response(503, {'error': 'Chronicles instance boss catalogue is unavailable on this realm.'})
             elif path == '/api/chronicles/compare':
                 try:
                     params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)

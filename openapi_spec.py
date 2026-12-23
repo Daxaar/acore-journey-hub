@@ -41,6 +41,7 @@ def build_spec(server_url=None, version=None):
         'tags': [
             {'name': 'System', 'description': 'Server identity, feature capabilities, and API metadata.'},
             {'name': 'Professions', 'description': 'Character-independent profession and recipe catalogue resources.'},
+            {'name': 'Chronicles', 'description': 'Azeroth Chronicles dungeon, raid, and boss catalogue resources.'},
         ],
         'paths': {
             '/api/openapi.json': {
@@ -219,6 +220,141 @@ def build_spec(server_url=None, version=None):
                     },
                 },
             },
+            '/api/chronicles/instances': {
+                'get': {
+                    'tags': ['Chronicles'],
+                    'operationId': 'listChroniclesInstances',
+                    'summary': 'List selectable dungeons and raids for Chronicles',
+                    'description': (
+                        'Returns the realm-scoped dungeon and raid catalogue (Classic, TBC, WotLK; '
+                        'split multi-wing dungeons for Scarlet Monastery, Dire Maul, and Blackrock Spire) '
+                        'cached in memory from `azeroth_chronicles.instance_catalogue`.'
+                    ),
+                    'parameters': [
+                        {
+                            'name': 'expansion',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional expansion filter (0=Classic, 1=TBC, 2=WotLK).',
+                            'schema': {'type': 'integer', 'minimum': 0, 'maximum': 2},
+                            'example': 0,
+                        },
+                        {
+                            'name': 'type',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional instance type filter (`dungeon` / `1`, or `raid` / `2`).',
+                            'schema': {'type': 'string', 'enum': ['dungeon', 'raid', '1', '2']},
+                            'example': 'dungeon',
+                        },
+                        {
+                            'name': 'q',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional case-insensitive search matching instance or difficulty name.',
+                            'schema': {'type': 'string', 'maxLength': 100},
+                            'example': 'deadmines',
+                        },
+                    ],
+                    'responses': {
+                        '200': {
+                            'description': 'Selectable dungeon and raid entries for this realm',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/InstanceCatalogueResponse'},
+                                },
+                            },
+                        },
+                        '400': {
+                            'description': 'Invalid query parameter value',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                        '503': {
+                            'description': 'Chronicles instance catalogue unavailable on this realm',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+            '/api/chronicles/instance-bosses': {
+                'get': {
+                    'tags': ['Chronicles'],
+                    'operationId': 'listChroniclesInstanceBosses',
+                    'summary': 'List ordered bosses for a dungeon or raid',
+                    'description': (
+                        'Returns the ordered boss list for a specific `(map_id, difficulty, wing_id)` entry, '
+                        'including final-boss and optional-bonus-boss markers.'
+                    ),
+                    'parameters': [
+                        {
+                            'name': 'map_id',
+                            'in': 'query',
+                            'required': True,
+                            'description': 'Instance Map.dbc ID (e.g. 36 for Deadmines, 631 for Icecrown Citadel).',
+                            'schema': {'type': 'integer', 'minimum': 1, 'maximum': 65535},
+                            'example': 36,
+                        },
+                        {
+                            'name': 'difficulty',
+                            'in': 'query',
+                            'required': True,
+                            'description': 'Instance difficulty ID (0=Normal/10N/20/40, 1=Heroic/25N, 2=10H/Vanilla-40, 3=25H).',
+                            'schema': {'type': 'integer', 'minimum': 0, 'maximum': 3},
+                            'example': 0,
+                        },
+                        {
+                            'name': 'wing_id',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional wing ID for split multi-wing Classic dungeons (0 for non-split instances).',
+                            'schema': {'type': 'integer', 'minimum': 0, 'maximum': 65535},
+                            'example': 0,
+                        },
+                    ],
+                    'responses': {
+                        '200': {
+                            'description': 'Ordered boss list for the requested instance',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/InstanceBossesResponse'},
+                                },
+                            },
+                        },
+                        '400': {
+                            'description': 'Missing or invalid query parameter value',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                        '404': {
+                            'description': 'Instance not found in this realm catalogue',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                        '503': {
+                            'description': 'Chronicles instance catalogue unavailable on this realm',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
         },
         'components': {
             'schemas': {
@@ -352,6 +488,88 @@ def build_spec(server_url=None, version=None):
                         'recipes': {
                             'type': 'array',
                             'items': {'$ref': '#/components/schemas/RecipeSummary'},
+                        },
+                    },
+                },
+                'InstanceSummary': {
+                    'type': 'object',
+                    'required': [
+                        'key', 'map_id', 'difficulty', 'wing_id', 'name', 'difficulty_label',
+                        'instance_type', 'type_label', 'expansion', 'expansion_label',
+                        'max_players', 'boss_count', 'final_boss_names',
+                    ],
+                    'properties': {
+                        'key': {'type': 'string', 'description': 'Composite key map_id:difficulty:wing_id.'},
+                        'map_id': {'type': 'integer'},
+                        'difficulty': {'type': 'integer'},
+                        'wing_id': {'type': 'integer'},
+                        'name': {'type': 'string'},
+                        'difficulty_label': {'type': 'string'},
+                        'instance_type': {'type': 'integer', 'description': '1=Dungeon, 2=Raid.'},
+                        'type_label': {'type': 'string'},
+                        'expansion': {'type': 'integer', 'description': '0=Classic, 1=TBC, 2=WotLK.'},
+                        'expansion_label': {'type': 'string'},
+                        'max_players': {'type': 'integer'},
+                        'boss_count': {'type': 'integer'},
+                        'final_boss_names': {'type': 'array', 'items': {'type': 'string'}},
+                    },
+                },
+                'InstanceCatalogueResponse': {
+                    'type': 'object',
+                    'required': ['realm', 'total_count', 'instances'],
+                    'properties': {
+                        'realm': {'type': 'integer'},
+                        'total_count': {'type': 'integer'},
+                        'instances': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/InstanceSummary'},
+                        },
+                    },
+                },
+                'InstanceBossSummary': {
+                    'type': 'object',
+                    'required': [
+                        'encounter_id', 'order_index', 'bit_index', 'name',
+                        'credit_type', 'credit_entry', 'boss_role', 'is_final_boss', 'is_bonus_boss',
+                    ],
+                    'properties': {
+                        'encounter_id': {'type': 'integer'},
+                        'order_index': {'type': 'integer'},
+                        'bit_index': {'type': 'integer'},
+                        'name': {'type': 'string'},
+                        'credit_type': {'type': 'integer', 'description': '0=creature kill, 1=spell cast.'},
+                        'credit_entry': {'type': 'integer'},
+                        'boss_role': {'type': 'integer', 'description': '0=boss, 1=final boss, 2=optional bonus boss.'},
+                        'is_final_boss': {'type': 'boolean'},
+                        'is_bonus_boss': {'type': 'boolean'},
+                    },
+                },
+                'InstanceBossesResponse': {
+                    'type': 'object',
+                    'required': ['realm', 'instance', 'total_count', 'bosses'],
+                    'properties': {
+                        'realm': {'type': 'integer'},
+                        'instance': {
+                            'type': 'object',
+                            'required': ['key', 'map_id', 'difficulty', 'wing_id', 'name', 'difficulty_label', 'max_players'],
+                            'properties': {
+                                'key': {'type': 'string'},
+                                'map_id': {'type': 'integer'},
+                                'difficulty': {'type': 'integer'},
+                                'wing_id': {'type': 'integer'},
+                                'name': {'type': 'string'},
+                                'difficulty_label': {'type': 'string'},
+                                'instance_type': {'type': 'integer'},
+                                'type_label': {'type': 'string'},
+                                'expansion': {'type': 'integer'},
+                                'expansion_label': {'type': 'string'},
+                                'max_players': {'type': 'integer'},
+                            },
+                        },
+                        'total_count': {'type': 'integer'},
+                        'bosses': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/InstanceBossSummary'},
                         },
                     },
                 },
