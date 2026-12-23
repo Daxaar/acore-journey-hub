@@ -47,7 +47,7 @@ curl -sS 'http://127.0.0.1:8765/api/chronicles/instance-bosses?map_id=36&difficu
 
 ## Conventions for Adding New Endpoints
 
-1. Prefer clean, plural resource paths under `/api/` and explicit query-parameter validation (reject unknown parameters with HTTP `400` and `{"error": "..."}`).
+1. Prefer clean, plural resource paths under `/api/` and explicit query-parameter validation (reject unknown parameters with HTTP `400` and `{"error": "..."}`). Note: `static/api-docs.js` currently renders **Try it out** form inputs for `in: "query"` parameters only (not path parameters), so use query parameters unless extending the explorer.
 2. Keep server-side caching inside the owning provider (e.g., `SkillsProvider`) and return flat, self-describing JSON objects.
 3. Document the path, parameters, examples, status codes, and response schemas in `openapi_spec.py`.
 4. Add unit tests covering happy paths, error cases, and OpenAPI schema parity (see `tests/test_openapi.py`).
