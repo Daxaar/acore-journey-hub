@@ -31,7 +31,7 @@
   let token='', definitions=[], canPublish=false;
   const correctionTypes = new Set([...Object.keys(types).filter(k=>k!=='pvp_milestone'),'fish_filtered']);
   const {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint,
-    setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,updateInstanceHint} =
+    setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,syncInstanceLevelControls,updateInstanceHint} =
     chroniclesCriteria($,isFullEdit);
   const recipePicker=typeof window!=='undefined'&&window.chroniclesRecipePicker?
     window.chroniclesRecipePicker($,{request,onApply:()=>updateRecipeHint(true)}):{clearCache(){},close(){}};
@@ -732,6 +732,9 @@
   if($('ic-difficulty'))$('ic-difficulty').addEventListener('change',()=>{clearBossSelection();});
   if($('ic-size-mode'))$('ic-size-mode').addEventListener('change',updateInstanceHint);
   if($('ic-group-size'))$('ic-group-size').addEventListener('input',updateInstanceHint);
+  if($('ic-level-mode'))$('ic-level-mode').addEventListener('change',syncInstanceLevelControls);
+  if($('ic-level-offset'))$('ic-level-offset').addEventListener('input',updateInstanceHint);
+  if($('ic-min-level'))$('ic-min-level').addEventListener('input',updateInstanceHint);
   if($('ic-max-level'))$('ic-max-level').addEventListener('input',updateInstanceHint);
   if($('ic-classes'))$('ic-classes').addEventListener('change',updateInstanceHint);
   if($('ic-class-any'))$('ic-class-any').onclick=()=>{setInstanceClassMask(0);updateInstanceHint();};

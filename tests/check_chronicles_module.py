@@ -44,21 +44,46 @@ assert(!bool(readRecipeFilter("186,0", 1, &cat)));
 assert(!bool(readRecipeFilter("164,14", 1, &cat)));
 assert(bool(readRecipeFilter("165,2;6704", 1, &cat)));
 std::unordered_map<Key, InstanceEntry> icat{
-  {instanceKey(36, 0, 0), {36, 0, 0, 5, {{161, 0, 0, 0, "Rhahk'zor"}, {167, 6000, 6, 1, "Edwin VanCleef"}}}},
-  {instanceKey(189, 0, 165), {189, 0, 165, 5, {{446, 2000, 2, 0, "Houndmaster Loksey"}, {447, 3000, 3, 1, "Arcanist Doan"}}}}
+  {instanceKey(36, 0, 0), {36, 0, 0, 5, {{161, 0, 0, 0, 19, "Rhahk'zor"}, {167, 6000, 6, 1, 20, "Edwin VanCleef"}}}},
+  {instanceKey(189, 0, 165), {189, 0, 165, 5, {{446, 2000, 2, 0, 34, "Houndmaster Loksey"}, {447, 3000, 3, 1, 35, "Arcanist Doan"}}}},
+  {instanceKey(631, 0, 0), {631, 0, 0, 10, {{856, 11000, 11, 1, 83, "The Lich King"}}}}
 };
-auto fAll = readInstanceClearFilter("36,0,0,1,1,1,22", 1, &icat);
-assert(fAll && fAll->requiredMask == ((Id(1) << 0) | (Id(1) << 6)));
-auto fOne = readInstanceClearFilter("36,0,0,0,2,17,22;167", 2, &icat);
-assert(fOne && fOne->requiredMask == (Id(1) << 6));
-assert(bool(readInstanceClearFilter("189,0,165,0,2,0,40;447", 1, &icat)));
-assert(!bool(readInstanceClearFilter("36,0,0,0,6,0,0", 1, &icat)));
-assert(!bool(readInstanceClearFilter("36,0,0,2,1,0,0", 1, &icat)));
-assert(!bool(readInstanceClearFilter("36,0,0,0,1,512,0", 1, &icat)));
-assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,81", 1, &icat)));
-assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,0;999", 1, &icat)));
-assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,0;167,167", 1, &icat)));
-assert(!bool(readInstanceClearFilter("999,0,0,0,1,0,0", 1, &icat)));
+// Custom max level (mode 0)
+auto fAll = readInstanceClearFilter("36,0,0,1,1,1,0,22,0,0", 1, &icat);
+assert(fAll && fAll->requiredMask == ((Id(1) << 0) | (Id(1) << 6)) && fAll->minLevel == 0 && fAll->maxLevel == 22);
+// Custom min/max range (mode 0)
+auto fRange = readInstanceClearFilter("36,0,0,0,2,17,18,22,0,0;167", 2, &icat);
+assert(fRange && fRange->requiredMask == (Id(1) << 6) && fRange->minLevel == 18 && fRange->maxLevel == 22);
+// Within +-2 of highest required boss (full clear -> VanCleef lvl 20 -> 18..22)
+auto fWithin = readInstanceClearFilter("36,0,0,1,1,1,0,0,1,2", 1, &icat);
+assert(fWithin && fWithin->minLevel == 18 && fWithin->maxLevel == 22);
+// Within +-0 of early selected boss only (Rhahk'zor lvl 19 -> exact 19..19)
+auto fExactEarly = readInstanceClearFilter("36,0,0,1,1,0,0,0,1,0;161", 1, &icat);
+assert(fExactEarly && fExactEarly->minLevel == 19 && fExactEarly->maxLevel == 19);
+// No higher than boss + 2 (Arcanist Doan lvl 35 -> <= 37)
+auto fCapPlus = readInstanceClearFilter("189,0,165,0,2,0,0,0,2,2;447", 1, &icat);
+assert(fCapPlus && fCapPlus->minLevel == 0 && fCapPlus->maxLevel == 37);
+// No higher than boss - 2 underleveled (VanCleef lvl 20 -> <= 18)
+auto fUnder = readInstanceClearFilter("36,0,0,0,2,0,0,0,3,2", 1, &icat);
+assert(fUnder && fUnder->minLevel == 0 && fUnder->maxLevel == 18);
+// Skull raid boss (Lich King lvl 83): within +-2 impossible (min 81 > 80), within +-3 -> 80..80, underleveled -5 -> <= 78
+assert(!bool(readInstanceClearFilter("631,0,0,0,10,0,0,0,1,2", 1, &icat)));
+auto fLk3 = readInstanceClearFilter("631,0,0,0,10,0,0,0,1,3", 1, &icat);
+assert(fLk3 && fLk3->minLevel == 80 && fLk3->maxLevel == 80);
+auto fLkUnder = readInstanceClearFilter("631,0,0,0,10,0,0,0,3,5", 1, &icat);
+assert(fLkUnder && fLkUnder->minLevel == 0 && fLkUnder->maxLevel == 78);
+// Invalid shapes and bounds
+assert(!bool(readInstanceClearFilter("36,0,0,0,6,0,0,0,0,0", 1, &icat)));
+assert(!bool(readInstanceClearFilter("36,0,0,2,1,0,0,0,0,0", 1, &icat)));
+assert(!bool(readInstanceClearFilter("36,0,0,0,1,512,0,0,0,0", 1, &icat)));
+assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,0,81,0,0", 1, &icat)));
+assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,25,20,0,0", 1, &icat)));
+assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,18,22,1,2", 1, &icat)));
+assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,0,0,3,0", 1, &icat)));
+assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,0,0,3,20", 1, &icat)));
+assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,0,0,0,0;999", 1, &icat)));
+assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,0,0,0,0;167,167", 1, &icat)));
+assert(!bool(readInstanceClearFilter("999,0,0,0,1,0,0,0,0,0", 1, &icat)));
 """
 with tempfile.TemporaryDirectory() as tmp:
     exe = Path(tmp)/'selectors'

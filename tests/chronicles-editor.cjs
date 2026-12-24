@@ -42,9 +42,12 @@ async function test(){
     ['hunt_count',3,'33,1,1,0,10,20;1,20,3,18',true],['fish_filtered',1,'38,0,0,123',true],
     ['recipe_collection',2,'164,2;7001,7002',true],['recipe_collection',1,'165,0',true],
     ['recipe_collection',3,'164,2;7001,7002',false],['recipe_collection',1,'186,0',false],
-    ['instance_clear',1,'36,0,0,1,1,1,22',true],['instance_clear',1,'36,0,0,0,2,17,22;161,167',true],
-    ['instance_clear',1,'189,0,165,0,2,0,40;447',true],['instance_clear',1,'36,0,0,2,1,0,0',false],
-    ['instance_clear',1,'36,0,0,0,1,512,0',false],['instance_clear',1,'36,0,0,0,1,0,81',false]
+    ['instance_clear',1,'36,0,0,1,1,1,0,0,0,0',true],['instance_clear',1,'36,0,0,1,1,1,18,22,0,0',true],
+    ['instance_clear',1,'36,0,0,0,2,17,0,0,1,2;161,167',true],['instance_clear',1,'36,0,0,0,2,0,0,0,1,0',true],
+    ['instance_clear',1,'189,0,165,0,2,0,0,0,2,2;447',true],['instance_clear',1,'189,0,165,0,2,0,0,0,3,2;447',true],
+    ['instance_clear',1,'36,0,0,2,1,0,0,0,0,0',false],['instance_clear',1,'36,0,0,0,1,512,0,0,0,0',false],
+    ['instance_clear',1,'36,0,0,0,1,0,0,81,0,0',false],['instance_clear',1,'36,0,0,0,1,0,25,20,0,0',false],
+    ['instance_clear',1,'36,0,0,0,1,0,0,0,3,0',false]
   ])){
     controls.resetEventFilters(kind);
     const roundTrip=()=>{

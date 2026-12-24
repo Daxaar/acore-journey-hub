@@ -188,24 +188,28 @@ class OpenApiAndHttpTests(unittest.TestCase):
                     'key': '36:0:0', 'map_id': 36, 'difficulty': 0, 'wing_id': 0,
                     'instance_type': 1, 'type_label': 'Dungeon', 'expansion': 0, 'expansion_label': 'Classic',
                     'max_players': 5, 'name': 'Deadmines', 'difficulty_label': 'Normal', 'boss_count': 2,
-                    'final_boss_names': ['Edwin VanCleef'],
+                    'final_boss_names': ['Edwin VanCleef'], 'max_boss_level': 20,
                     'bosses': [
                         {'encounter_id': 161, 'order_index': 0, 'bit_index': 0, 'name': "Rhahk'zor",
-                         'credit_type': 0, 'credit_entry': 644, 'boss_role': 0, 'is_final_boss': False, 'is_bonus_boss': False},
+                         'credit_type': 0, 'credit_entry': 644, 'boss_role': 0, 'boss_level': 19,
+                         'is_final_boss': False, 'is_bonus_boss': False},
                         {'encounter_id': 167, 'order_index': 6000, 'bit_index': 6, 'name': 'Edwin VanCleef',
-                         'credit_type': 0, 'credit_entry': 639, 'boss_role': 1, 'is_final_boss': True, 'is_bonus_boss': False},
+                         'credit_type': 0, 'credit_entry': 639, 'boss_role': 1, 'boss_level': 20,
+                         'is_final_boss': True, 'is_bonus_boss': False},
                     ],
                 },
                 '603:0:0': {
                     'key': '603:0:0', 'map_id': 603, 'difficulty': 0, 'wing_id': 0,
                     'instance_type': 2, 'type_label': 'Raid', 'expansion': 2, 'expansion_label': 'WotLK',
                     'max_players': 10, 'name': 'Ulduar', 'difficulty_label': '10-player', 'boss_count': 2,
-                    'final_boss_names': ['Yogg-Saron'],
+                    'final_boss_names': ['Yogg-Saron'], 'max_boss_level': 83,
                     'bosses': [
                         {'encounter_id': 756, 'order_index': 12000, 'bit_index': 12, 'name': 'Yogg-Saron',
-                         'credit_type': 0, 'credit_entry': 33288, 'boss_role': 1, 'is_final_boss': True, 'is_bonus_boss': False},
+                         'credit_type': 0, 'credit_entry': 33288, 'boss_role': 1, 'boss_level': 83,
+                         'is_final_boss': True, 'is_bonus_boss': False},
                         {'encounter_id': 757, 'order_index': 13000, 'bit_index': 13, 'name': 'Algalon the Observer',
-                         'credit_type': 1, 'credit_entry': 65184, 'boss_role': 2, 'is_final_boss': False, 'is_bonus_boss': True},
+                         'credit_type': 1, 'credit_entry': 65184, 'boss_role': 2, 'boss_level': 83,
+                         'is_final_boss': False, 'is_bonus_boss': True},
                     ],
                 },
             }
@@ -248,10 +252,12 @@ class OpenApiAndHttpTests(unittest.TestCase):
                     self.assertEqual(instances['total_count'], 2)
                     classic_d = json.load(urlopen(base + '/api/chronicles/instances?expansion=0&type=dungeon&q=dead'))
                     self.assertEqual([i['map_id'] for i in classic_d['instances']], [36])
+                    self.assertEqual(classic_d['instances'][0]['max_boss_level'], 20)
 
                     bosses = json.load(urlopen(base + '/api/chronicles/instance-bosses?map_id=603&difficulty=0'))
                     self.assertEqual(bosses['total_count'], 2)
                     self.assertTrue(bosses['bosses'][0]['is_final_boss'])
+                    self.assertEqual(bosses['bosses'][0]['boss_level'], 83)
                     self.assertTrue(bosses['bosses'][1]['is_bonus_boss'])
 
                     with self.assertRaises(HTTPError) as not_found:

@@ -158,7 +158,7 @@ function chroniclesCriteria($,isFullEdit){
         else selectedBossIds.delete(boss.encounter_id);
         updateInstanceHint();
       });
-      label.append(cb,document.createTextNode(' '+boss.name));
+      label.append(cb,document.createTextNode(' '+boss.name+(boss.boss_level?' (Lvl '+boss.boss_level+')':'')));
       if(boss.is_final_boss){
         const badge=document.createElement('span');
         badge.className='boss-badge boss-badge-final';
@@ -255,8 +255,100 @@ function chroniclesCriteria($,isFullEdit){
     selectedBossIds=new Set();
     renderInstanceBosses();
   }
+  function referenceInstanceBoss(entry){
+    if(!entry||!entry.bosses?.length)return null;
+    const pool=selectedBossIds.size
+      ? entry.bosses.filter(b=>selectedBossIds.has(b.encounter_id))
+      : entry.bosses;
+    if(!pool.length)return null;
+    return pool.reduce((best,b)=>{
+      const bl=Number(b.boss_level)||0, bestL=Number(best.boss_level)||0;
+      if(bl!==bestL)return bl>bestL?b:best;
+      if(!!b.is_final_boss!==!!best.is_final_boss)return b.is_final_boss?b:best;
+      return b.order_index>=best.order_index?b:best;
+    });
+  }
+  function syncInstanceLevelControls(){
+    const mode=$('ic-level-mode')?.value||'0';
+    const offsetWrap=$('ic-level-offset-wrap');
+    const offsetInput=$('ic-level-offset');
+    const offsetLabel=$('ic-level-offset-label');
+    const minWrap=$('ic-min-level-wrap');
+    const maxWrap=$('ic-max-level-wrap');
+    if(offsetWrap)offsetWrap.hidden=mode!=='1'&&mode!=='2';
+    if(minWrap)minWrap.hidden=mode!=='custom';
+    if(maxWrap)maxWrap.hidden=mode!=='custom';
+    if(offsetInput){
+      offsetInput.min=mode==='2'?'-79':'0';
+      offsetInput.max='79';
+    }
+    if(offsetLabel){
+      offsetLabel.textContent=mode==='2'?'Offset from boss level (+ / −)':'Level range (±N)';
+    }
+    updateInstanceHint();
+  }
+  function resolveInstanceLevelSummary(entry){
+    const uiMode=$('ic-level-mode')?.value||'0';
+    const ref=referenceInstanceBoss(entry);
+    const refLvl=Number(ref?.boss_level)||0;
+    const refLabel=ref?(ref.name+(refLvl?' (Lvl '+refLvl+')':'')):'boss';
+    if(uiMode==='0')return {short:'',detail:'Inclusive before kill XP. Checked across the whole party/raid.'};
+    if(uiMode==='custom'){
+      const minL=Number($('ic-min-level')?.value)||0;
+      const maxL=Number($('ic-max-level')?.value)||0;
+      if(minL&&maxL){
+        if(minL>maxL)return {short:'Invalid custom level range',detail:'Minimum level ('+minL+') cannot exceed maximum level ('+maxL+').',error:true};
+        const rng=minL===maxL?'Level '+minL:'Level '+minL+'–'+maxL;
+        return {short:rng+' (before kill XP)',detail:'All party/raid members must be '+rng+' before kill XP.'};
+      }
+      if(minL)return {short:'Level ≥ '+minL+' (before kill XP)',detail:'All party/raid members must be at least Level '+minL+' before kill XP.'};
+      if(maxL)return {short:'Level ≤ '+maxL+' (before kill XP)',detail:'All party/raid members must be at or below Level '+maxL+' before kill XP.'};
+      return {short:'',detail:'Enter a minimum level, maximum level, or both (1–80).'};
+    }
+    const raw=$('ic-level-offset')?.value;
+    const off=raw===''||raw==null?0:Number(raw);
+    if(!Number.isInteger(off))return {short:'Invalid level offset',detail:'Enter a whole number for the boss level offset.',error:true};
+    if(uiMode==='1'){
+      if(off<0||off>79)return {short:'Invalid range (±N)',detail:'Within ±N must be between 0 and 79.',error:true};
+      if(!refLvl)return {short:'Within ±'+off+' of boss',detail:'Reference boss: '+refLabel+'.'};
+      if(refLvl-off>80){
+        return {
+          short:'Impossible (±'+off+' of Lvl '+refLvl+')',
+          detail:'Reference boss: '+refLabel+' → Minimum level '+(refLvl-off)+' exceeds level 80 cap. Use ±'+(refLvl-80)+'+ or Custom level range.',
+          error:true,
+        };
+      }
+      const lo=Math.max(1,refLvl-off), hi=Math.min(80,refLvl+off);
+      const rng=lo===hi?'Level '+lo:'Level '+lo+'–'+hi;
+      const clampNote=refLvl+off>80?' (upper bound clamped to 80 cap)':'';
+      return {
+        short:rng+' (within ±'+off+' of Lvl '+refLvl+')',
+        detail:'Reference boss: '+refLabel+' → All members must be '+rng+clampNote+' before kill XP.',
+      };
+    }
+    if(off<-79||off>79)return {short:'Invalid offset',detail:'Offset must be between -79 and +79.',error:true};
+    const signed=off>0?'+'+off:String(off);
+    if(!refLvl)return {short:'≤ boss '+signed,detail:'Reference boss: '+refLabel+'.'};
+    const rawCap=refLvl+off;
+    if(rawCap<1){
+      return {
+        short:'Impossible ('+signed+' of Lvl '+refLvl+')',
+        detail:'Reference boss: '+refLabel+' → Offset '+signed+' would require level '+rawCap+' (below level 1).',
+        error:true,
+      };
+    }
+    const hi=Math.min(80,rawCap);
+    const clampNote=rawCap>80?' (clamped to level 80 cap)':'';
+    const underNote=off<0?' (underleveled)':'';
+    const labelOff=off===0?'at or below boss Lvl '+refLvl:(off>0?'≤ boss +'+off:'≤ boss '+off);
+    return {
+      short:'Level ≤ '+hi+' ('+labelOff+')',
+      detail:'Reference boss: '+refLabel+' → All members must be Level ≤ '+hi+underNote+clampNote+' before kill XP.',
+    };
+  }
   function updateInstanceHint(){
     const hint=$('ic-hint');
+    const lvlHint=$('ic-level-hint');
     if(!hint)return;
     const action=$('action').value;
     const activeKind=(action==='create'||isFullEdit())?$('kind').value:'';
@@ -264,11 +356,11 @@ function chroniclesCriteria($,isFullEdit){
     const entry=currentInstanceEntry();
     if(!entry){
       hint.textContent=instanceCatalogue?'Select a dungeon or raid.':'Instance catalogue not loaded.';
+      if(lvlHint)lvlHint.textContent='Inclusive before kill XP. Checked across the whole party/raid.';
       return;
     }
     const mode=Number($('ic-size-mode').value)===1?'Exactly':'At most';
     const size=Number($('ic-group-size').value)||1;
-    const maxLvl=Number($('ic-max-level').value)||0;
     const cmask=readInstanceClassMask();
     const parts=[entry.name+' ('+entry.difficulty_label+')'];
     if(selectedBossIds.size){
@@ -282,7 +374,9 @@ function chroniclesCriteria($,isFullEdit){
       const names=classNames.filter(([bit])=>cmask&bit).map(([,n])=>n);
       parts.push(names.length<=3?names.join(' / ')+' only':names.length+' allowed classes');
     }
-    if(maxLvl)parts.push('Max level '+maxLvl+' (before kill XP)');
+    const lvlInfo=resolveInstanceLevelSummary(entry);
+    if(lvlHint)lvlHint.textContent=lvlInfo.detail;
+    if(lvlInfo.short)parts.push(lvlInfo.short);
     hint.textContent=parts.join(' · ');
   }
   function setKillClassMask(mask){
@@ -404,9 +498,16 @@ function chroniclesCriteria($,isFullEdit){
       return;
     }
     if(kind==='instance_clear'){
-      const [mapId=0,diff=0,wingId=0,sizeMode=0,groupSize=1,classMask=0,maxLevel=0]=nums;
-      if(nums.length!==7||!mapId||mapId>65535||diff>3||wingId>65535||sizeMode>1||groupSize<1||groupSize>40||(classMask&~1535)||maxLevel>80)
+      const [mapId=0,diff=0,wingId=0,sizeMode=0,groupSize=1,classMask=0,minLevel=0,maxLevel=0,levelMode=0,levelArg=0]=nums;
+      if(nums.length!==10||!mapId||mapId>65535||diff>3||wingId>65535||sizeMode>1||groupSize<1||groupSize>40||(classMask&~1535)||levelMode>3)
         throw Error('Unsupported instance clear filter.');
+      if(levelMode===0){
+        if(levelArg||minLevel>80||maxLevel>80||(minLevel&&maxLevel&&minLevel>maxLevel))
+          throw Error('Unsupported instance clear level filter.');
+      }else{
+        if(minLevel||maxLevel||levelArg>79||(levelMode===3&&levelArg<1))
+          throw Error('Unsupported boss-relative level filter.');
+      }
       const bosses=tail?tail.split(',').filter(Boolean).map(Number):[];
       if(bosses.some(id=>!Number.isInteger(id)||id<1||id>65535)||new Set(bosses).size!==bosses.length)
         throw Error('Invalid boss encounter IDs.');
@@ -420,8 +521,18 @@ function chroniclesCriteria($,isFullEdit){
       if($('ic-difficulty'))$('ic-difficulty').value=String(diff);
       if($('ic-size-mode'))$('ic-size-mode').value=String(sizeMode);
       if($('ic-group-size'))$('ic-group-size').value=String(groupSize);
+      if($('ic-level-mode')){
+        if(levelMode===0)$('ic-level-mode').value=(minLevel||maxLevel)?'custom':'0';
+        else if(levelMode===1)$('ic-level-mode').value='1';
+        else $('ic-level-mode').value='2';
+      }
+      if($('ic-level-offset')){
+        $('ic-level-offset').value=levelMode===3?String(-levelArg):(levelMode===1||levelMode===2?String(levelArg):'0');
+      }
+      if($('ic-min-level'))$('ic-min-level').value=minLevel||'';
       if($('ic-max-level'))$('ic-max-level').value=maxLevel||'';
       setInstanceClassMask(classMask);
+      syncInstanceLevelControls();
       renderInstanceBosses();
       return;
     }
@@ -514,14 +625,35 @@ function chroniclesCriteria($,isFullEdit){
       const sizeMode=Number($('ic-size-mode')?.value);
       const groupSize=Number($('ic-group-size')?.value);
       const classMask=readInstanceClassMask();
-      const maxLevel=Number($('ic-max-level')?.value)||0;
+      const uiLevelMode=$('ic-level-mode')?.value||'0';
+      let minLevel=0, maxLevel=0, levelMode=0, levelArg=0;
+      if(uiLevelMode==='custom'){
+        minLevel=Number($('ic-min-level')?.value)||0;
+        maxLevel=Number($('ic-max-level')?.value)||0;
+        if(!Number.isInteger(minLevel)||minLevel<0||minLevel>80)throw Error('Minimum level must be between 1 and 80 (or blank).');
+        if(!Number.isInteger(maxLevel)||maxLevel<0||maxLevel>80)throw Error('Maximum level must be between 1 and 80 (or blank).');
+        if(minLevel&&maxLevel&&minLevel>maxLevel)throw Error('Minimum level cannot exceed maximum level.');
+      }else if(uiLevelMode==='1'){
+        const rawOff=$('ic-level-offset')?.value;
+        const off=rawOff===''||rawOff==null?0:Number(rawOff);
+        if(!Number.isInteger(off)||off<0||off>79)throw Error('Within ±N level range must be a whole number between 0 and 79.');
+        levelMode=1;
+        levelArg=off;
+      }else if(uiLevelMode==='2'){
+        const rawOff=$('ic-level-offset')?.value;
+        const off=rawOff===''||rawOff==null?0:Number(rawOff);
+        if(!Number.isInteger(off)||off<-79||off>79)throw Error('Boss level offset must be a whole number between -79 and +79.');
+        if(off<0){levelMode=3;levelArg=-off;}
+        else{levelMode=2;levelArg=off;}
+      }else if(uiLevelMode!=='0'){
+        throw Error('Choose a valid level rule.');
+      }
       if(!Number.isInteger(mapId)||mapId<1||mapId>65535)throw Error('Choose a valid dungeon or raid.');
       if(!Number.isInteger(diff)||diff<0||diff>3)throw Error('Choose a valid instance difficulty.');
       if(!Number.isInteger(wingId)||wingId<0||wingId>65535)throw Error('Choose a valid instance wing.');
       if(sizeMode!==0&&sizeMode!==1)throw Error('Choose At most or Exact group size.');
       if(!Number.isInteger(groupSize)||groupSize<1||groupSize>40)throw Error('Group size must be between 1 and 40.');
       if(classMask&~1535)throw Error('Choose valid character classes.');
-      if(!Number.isInteger(maxLevel)||maxLevel<0||maxLevel>80)throw Error('Maximum level must be between 1 and 80 (or blank).');
       const entry=currentInstanceEntry();
       if(instanceCatalogue&&!entry)throw Error('Selected dungeon or raid is not available on this realm.');
       if(entry&&groupSize>entry.max_players)
@@ -532,7 +664,16 @@ function chroniclesCriteria($,isFullEdit){
         const bad=bosses.filter(id=>!valid.has(id));
         if(bad.length)throw Error('Unknown boss encounter IDs for '+entry.name+': '+bad.join(', ')+'.');
       }
-      const encoded=[mapId,diff,wingId,sizeMode,groupSize,classMask,maxLevel].join(',')+
+      if(entry&&levelMode>0){
+        const ref=referenceInstanceBoss(entry);
+        const refLvl=Number(ref?.boss_level)||0;
+        if(!refLvl)throw Error('Boss level metadata is unavailable for '+entry.name+'.');
+        if(levelMode===1&&refLvl-levelArg>80)
+          throw Error('Reference boss is level '+refLvl+'; Within ±'+levelArg+' requires minimum level '+(refLvl-levelArg)+', above the level 80 cap.');
+        if(levelMode===3&&levelArg>=refLvl)
+          throw Error('Offset -'+levelArg+' would require level '+(refLvl-levelArg)+' for a level '+refLvl+' reference boss.');
+      }
+      const encoded=[mapId,diff,wingId,sizeMode,groupSize,classMask,minLevel,maxLevel,levelMode,levelArg].join(',')+
         (bosses.length?';'+bosses.join(','):'');
       if(encoded.length>maxInstanceBytes)
         throw Error('Instance clear filter exceeds the '+maxInstanceBytes+'-byte server limit.');
@@ -572,8 +713,12 @@ function chroniclesCriteria($,isFullEdit){
     if($('ic-type'))$('ic-type').value='';
     if($('ic-size-mode'))$('ic-size-mode').value='0';
     if($('ic-group-size'))$('ic-group-size').value='1';
+    if($('ic-level-mode'))$('ic-level-mode').value='0';
+    if($('ic-level-offset'))$('ic-level-offset').value='0';
+    if($('ic-min-level'))$('ic-min-level').value='';
     if($('ic-max-level'))$('ic-max-level').value='';
     setInstanceClassMask(0);
+    syncInstanceLevelControls();
     if(instanceCatalogue)populateInstanceSelect();
     else if($('ic-bosses'))$('ic-bosses').replaceChildren();
     for(const id of ['rare-creatures','pvp-flag-capital','pvp-flag-openworld','pvp-flag-ungrouped','pvp-flag-unassisted','pvp-flag-singlematch',
@@ -600,5 +745,5 @@ function chroniclesCriteria($,isFullEdit){
     return (hk?1:0)+(perBg?bgCount*wins:(bgCount?wins:0));
   }
   return {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint,
-    setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,updateInstanceHint};
+    setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,syncInstanceLevelControls,updateInstanceHint};
 }

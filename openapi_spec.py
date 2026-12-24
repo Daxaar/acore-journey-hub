@@ -496,7 +496,7 @@ def build_spec(server_url=None, version=None):
                     'required': [
                         'key', 'map_id', 'difficulty', 'wing_id', 'name', 'difficulty_label',
                         'instance_type', 'type_label', 'expansion', 'expansion_label',
-                        'max_players', 'boss_count', 'final_boss_names',
+                        'max_players', 'boss_count', 'final_boss_names', 'max_boss_level',
                     ],
                     'properties': {
                         'key': {'type': 'string', 'description': 'Composite key map_id:difficulty:wing_id.'},
@@ -512,6 +512,7 @@ def build_spec(server_url=None, version=None):
                         'max_players': {'type': 'integer'},
                         'boss_count': {'type': 'integer'},
                         'final_boss_names': {'type': 'array', 'items': {'type': 'string'}},
+                        'max_boss_level': {'type': 'integer', 'description': 'Highest boss level in this instance or wing.'},
                     },
                 },
                 'InstanceCatalogueResponse': {
@@ -530,7 +531,7 @@ def build_spec(server_url=None, version=None):
                     'type': 'object',
                     'required': [
                         'encounter_id', 'order_index', 'bit_index', 'name',
-                        'credit_type', 'credit_entry', 'boss_role', 'is_final_boss', 'is_bonus_boss',
+                        'credit_type', 'credit_entry', 'boss_role', 'boss_level', 'is_final_boss', 'is_bonus_boss',
                     ],
                     'properties': {
                         'encounter_id': {'type': 'integer'},
@@ -540,6 +541,7 @@ def build_spec(server_url=None, version=None):
                         'credit_type': {'type': 'integer', 'description': '0=creature kill, 1=spell cast.'},
                         'credit_entry': {'type': 'integer'},
                         'boss_role': {'type': 'integer', 'description': '0=boss, 1=final boss, 2=optional bonus boss.'},
+                        'boss_level': {'type': 'integer', 'description': 'Boss creature level for this difficulty.'},
                         'is_final_boss': {'type': 'boolean'},
                         'is_bonus_boss': {'type': 'boolean'},
                     },

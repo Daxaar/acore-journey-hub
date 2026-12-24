@@ -309,9 +309,10 @@ def instance_clear_selector(payload, goal, instance_catalogue=None):
     if len(selector.encode('utf-8')) > MAX_INSTANCE_SELECTOR_BYTES:
         raise ValueError(f'Instance clear filter exceeds the {MAX_INSTANCE_SELECTOR_BYTES}-byte server limit.')
     head, sep, tail = selector.partition(';')
-    if not re.fullmatch(r'[0-9]{1,10}(?:,[0-9]{1,10}){6}', head):
-        raise ValueError('Choose a valid dungeon or raid, difficulty, group size, class, and max-level filter.')
-    map_id, difficulty, wing_id, size_mode, group_size, class_mask, max_level = map(int, head.split(','))
+    if not re.fullmatch(r'[0-9]{1,10}(?:,[0-9]{1,10}){9}', head):
+        raise ValueError('Choose a valid dungeon or raid, difficulty, group size, class, and level filter.')
+    (map_id, difficulty, wing_id, size_mode, group_size, class_mask,
+     min_level, max_level, level_mode, level_arg) = map(int, head.split(','))
     if not 1 <= map_id <= 65535:
         raise ValueError('Choose a valid dungeon or raid map.')
     if difficulty > 3:
@@ -324,8 +325,20 @@ def instance_clear_selector(payload, goal, instance_catalogue=None):
         raise ValueError('Group size must be between 1 and 40.')
     if (class_mask & ~INSTANCE_CLASS_MASK_ALL) != 0:
         raise ValueError('Choose valid character classes.')
-    if max_level > 80:
-        raise ValueError('Maximum level must be between 0 (any) and 80.')
+    if level_mode not in (0, 1, 2, 3):
+        raise ValueError('Choose a valid level rule mode.')
+    if level_mode == 0:
+        if level_arg != 0:
+            raise ValueError('Level offset is only valid for boss-relative level modes.')
+        if min_level > 80 or max_level > 80:
+            raise ValueError('Custom minimum and maximum levels must be between 0 (any) and 80.')
+        if min_level and max_level and min_level > max_level:
+            raise ValueError('Minimum level cannot exceed maximum level.')
+    else:
+        if min_level != 0 or max_level != 0:
+            raise ValueError('Custom min/max levels cannot be combined with a boss-relative level mode.')
+        if level_arg > 79 or (level_mode == 3 and level_arg < 1):
+            raise ValueError('Boss-relative level offset must be within the supported range (0-79; 1-79 below boss).')
     bosses = []
     if sep:
         if not tail or not re.fullmatch(r'[0-9]{1,10}(?:,[0-9]{1,10})*', tail):
@@ -344,7 +357,8 @@ def instance_clear_selector(payload, goal, instance_catalogue=None):
         if len(raw_bosses) > MAX_INSTANCE_BOSS_IDS:
             raise ValueError(f'Select at most {MAX_INSTANCE_BOSS_IDS} bosses.')
         bosses = sorted(raw_bosses)
-    canonical = (f'{map_id},{difficulty},{wing_id},{size_mode},{group_size},{class_mask},{max_level}'
+    canonical = (f'{map_id},{difficulty},{wing_id},{size_mode},{group_size},{class_mask},'
+                 f'{min_level},{max_level},{level_mode},{level_arg}'
                  + (';' + ','.join(map(str, bosses)) if bosses else ''))
     if len(canonical.encode('utf-8')) > MAX_INSTANCE_SELECTOR_BYTES:
         raise ValueError(f'Instance clear filter exceeds the {MAX_INSTANCE_SELECTOR_BYTES}-byte server limit.')
@@ -362,15 +376,34 @@ def instance_clear_selector(payload, goal, instance_catalogue=None):
                 f"Group size ({group_size}) exceeds the {max_players}-player limit for "
                 f"{entry['name']} ({entry['difficulty_label']})."
             )
-        valid_boss_ids = {int(b['encounter_id']) for b in entry.get('bosses', ())}
-        if not valid_boss_ids:
+        entry_bosses = list(entry.get('bosses', ()))
+        boss_by_id = {int(b['encounter_id']): b for b in entry_bosses}
+        if not boss_by_id:
             raise ValueError(f"No bosses are catalogued for {entry['name']} ({entry['difficulty_label']}).")
         if bosses:
-            mismatches = [str(eid) for eid in bosses if eid not in valid_boss_ids]
+            mismatches = [str(eid) for eid in bosses if eid not in boss_by_id]
             if mismatches:
                 raise ValueError(
                     f"Boss encounter IDs not in {entry['name']} ({entry['difficulty_label']}): "
                     + ', '.join(mismatches) + '.'
+                )
+            required_bosses = [boss_by_id[eid] for eid in bosses]
+        else:
+            required_bosses = entry_bosses
+        if level_mode > 0:
+            ref_level = max((int(b.get('boss_level', 0)) for b in required_bosses), default=0)
+            if ref_level <= 0:
+                raise ValueError(
+                    f"Boss level metadata is unavailable for {entry['name']} ({entry['difficulty_label']})."
+                )
+            if level_mode == 1 and ref_level - level_arg > 80:
+                raise ValueError(
+                    f"Reference boss is level {ref_level}; Within ±{level_arg} requires minimum level "
+                    f"{ref_level - level_arg}, above the level 80 cap. Increase the range or use a Custom level range."
+                )
+            if level_mode == 3 and level_arg >= ref_level:
+                raise ValueError(
+                    f"Offset -{level_arg} would require level {ref_level - level_arg} for a level {ref_level} reference boss."
                 )
     return canonical
 
@@ -555,6 +588,7 @@ def build_instance_catalogue(rows):
                 'credit_type': int(r['credit_type']),
                 'credit_entry': int(r['credit_entry']),
                 'boss_role': role,
+                'boss_level': int(r.get('boss_level', 0)),
                 'is_final_boss': role == 1,
                 'is_bonus_boss': role == 2,
             })
@@ -562,6 +596,7 @@ def build_instance_catalogue(rows):
         inst['bosses'].sort(key=lambda b: (b['order_index'], b['encounter_id']))
         inst['boss_count'] = len(inst['bosses'])
         inst['final_boss_names'] = [b['name'] for b in inst['bosses'] if b['is_final_boss']]
+        inst['max_boss_level'] = max((b['boss_level'] for b in inst['bosses']), default=0)
     return catalogue
 
 
@@ -573,7 +608,7 @@ SELECT JSON_OBJECT('row','instance','map_id',map_id,'difficulty',difficulty,'win
 FROM azeroth_chronicles.instance_catalogue ORDER BY expansion,instance_type,name,wing_id,difficulty;
 SELECT JSON_OBJECT('row','instance_boss','map_id',map_id,'difficulty',difficulty,'wing_id',wing_id,
  'encounter_id',encounter_id,'order_index',order_index,'bit_index',bit_index,
- 'name',boss_name,'credit_type',credit_type,'credit_entry',credit_entry,'boss_role',boss_role)
+ 'name',boss_name,'credit_type',credit_type,'credit_entry',credit_entry,'boss_role',boss_role,'boss_level',boss_level)
 FROM azeroth_chronicles.instance_boss_catalogue ORDER BY map_id,difficulty,wing_id,order_index,encounter_id;
 COMMIT;""")
     return build_instance_catalogue(rows)
@@ -627,6 +662,7 @@ class InstanceCatalogueProvider:
                 'max_players': entry['max_players'],
                 'boss_count': entry['boss_count'],
                 'final_boss_names': entry['final_boss_names'],
+                'max_boss_level': entry.get('max_boss_level', 0),
             })
         items.sort(key=lambda e: (e['expansion'], e['instance_type'], e['name'].casefold(), e['wing_id'], e['difficulty']))
         return {
@@ -698,7 +734,7 @@ SELECT JSON_OBJECT('row','instance','map_id',map_id,'difficulty',difficulty,'win
 FROM azeroth_chronicles.instance_catalogue ORDER BY expansion,instance_type,name,wing_id,difficulty;
 SELECT JSON_OBJECT('row','instance_boss','map_id',map_id,'difficulty',difficulty,'wing_id',wing_id,
  'encounter_id',encounter_id,'order_index',order_index,'bit_index',bit_index,
- 'name',boss_name,'credit_type',credit_type,'credit_entry',credit_entry,'boss_role',boss_role)
+ 'name',boss_name,'credit_type',credit_type,'credit_entry',credit_entry,'boss_role',boss_role,'boss_level',boss_level)
 FROM azeroth_chronicles.instance_boss_catalogue ORDER BY map_id,difficulty,wing_id,order_index,encounter_id;
 COMMIT;""")
     if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):

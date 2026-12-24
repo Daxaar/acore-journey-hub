@@ -354,58 +354,84 @@ class ChronicleManagementTests(unittest.TestCase):
             'key': '36:0:0', 'map_id': 36, 'difficulty': 0, 'wing_id': 0,
             'instance_type': 1, 'type_label': 'Dungeon', 'expansion': 0, 'expansion_label': 'Classic',
             'max_players': 5, 'name': 'Deadmines', 'difficulty_label': 'Normal', 'boss_count': 3,
-            'final_boss_names': ['Edwin VanCleef'],
+            'final_boss_names': ['Edwin VanCleef'], 'max_boss_level': 20,
             'bosses': [
                 {'encounter_id': 161, 'order_index': 0, 'bit_index': 0, 'name': "Rhahk'zor",
-                 'credit_type': 0, 'credit_entry': 644, 'boss_role': 0, 'is_final_boss': False, 'is_bonus_boss': False},
+                 'credit_type': 0, 'credit_entry': 644, 'boss_role': 0, 'boss_level': 19,
+                 'is_final_boss': False, 'is_bonus_boss': False},
                 {'encounter_id': 164, 'order_index': 3000, 'bit_index': 3, 'name': 'Mr. Smite',
-                 'credit_type': 0, 'credit_entry': 646, 'boss_role': 0, 'is_final_boss': False, 'is_bonus_boss': False},
+                 'credit_type': 0, 'credit_entry': 646, 'boss_role': 0, 'boss_level': 20,
+                 'is_final_boss': False, 'is_bonus_boss': False},
                 {'encounter_id': 167, 'order_index': 6000, 'bit_index': 6, 'name': 'Edwin VanCleef',
-                 'credit_type': 0, 'credit_entry': 639, 'boss_role': 1, 'is_final_boss': True, 'is_bonus_boss': False},
+                 'credit_type': 0, 'credit_entry': 639, 'boss_role': 1, 'boss_level': 20,
+                 'is_final_boss': True, 'is_bonus_boss': False},
             ],
         }
         sm_lib = {
             'key': '189:0:165', 'map_id': 189, 'difficulty': 0, 'wing_id': 165,
             'instance_type': 1, 'type_label': 'Dungeon', 'expansion': 0, 'expansion_label': 'Classic',
             'max_players': 5, 'name': 'Scarlet Monastery - Library', 'difficulty_label': 'Normal', 'boss_count': 2,
-            'final_boss_names': ['Arcanist Doan'],
+            'final_boss_names': ['Arcanist Doan'], 'max_boss_level': 35,
             'bosses': [
                 {'encounter_id': 446, 'order_index': 2000, 'bit_index': 2, 'name': 'Houndmaster Loksey',
-                 'credit_type': 0, 'credit_entry': 3974, 'boss_role': 0, 'is_final_boss': False, 'is_bonus_boss': False},
+                 'credit_type': 0, 'credit_entry': 3974, 'boss_role': 0, 'boss_level': 34,
+                 'is_final_boss': False, 'is_bonus_boss': False},
                 {'encounter_id': 447, 'order_index': 3000, 'bit_index': 3, 'name': 'Arcanist Doan',
-                 'credit_type': 0, 'credit_entry': 6487, 'boss_role': 1, 'is_final_boss': True, 'is_bonus_boss': False},
+                 'credit_type': 0, 'credit_entry': 6487, 'boss_role': 1, 'boss_level': 35,
+                 'is_final_boss': True, 'is_bonus_boss': False},
             ],
         }
-        a2_cat = {'36:0:0': deadmines, '189:0:165': sm_lib}
+        icc = {
+            'key': '631:0:0', 'map_id': 631, 'difficulty': 0, 'wing_id': 0,
+            'instance_type': 2, 'type_label': 'Raid', 'expansion': 2, 'expansion_label': 'WotLK',
+            'max_players': 10, 'name': 'Icecrown Citadel', 'difficulty_label': '10-player', 'boss_count': 1,
+            'final_boss_names': ['The Lich King'], 'max_boss_level': 83,
+            'bosses': [
+                {'encounter_id': 856, 'order_index': 11000, 'bit_index': 11, 'name': 'The Lich King',
+                 'credit_type': 0, 'credit_entry': 36597, 'boss_role': 1, 'boss_level': 83,
+                 'is_final_boss': True, 'is_bonus_boss': False},
+            ],
+        }
+        a2_cat = {'36:0:0': deadmines, '189:0:165': sm_lib, '631:0:0': icc}
         a3_cat = {'36:0:0': deadmines}
         base = dict(action='create', title='Deadmines Solo', objective='Clear Deadmines solo.',
                     icon='INV_Misc_Bandana_03', minutes=30, kind='instance_clear', target=0, goal=1, points=20)
 
-        # Valid selectors: full clear (no boss list), explicit boss subset (sorted canonically),
-        # exact vs at-most, warrior-only class mask, max level 22, split wing.
-        self.assertEqual(
-            management.validated({**base, 'event_filter': '36,0,0,1,1,1,22'}, instance_catalogue=a2_cat)['event_filter'],
-            '36,0,0,1,1,1,22',
-        )
-        self.assertEqual(
-            management.validated({**base, 'event_filter': '36,0,0,0,2,17,22;167,161'}, instance_catalogue=a2_cat)['event_filter'],
-            '36,0,0,0,2,17,22;161,167',
-        )
-        self.assertEqual(
-            management.validated({**base, 'event_filter': '189,0,165,0,2,0,40;447'}, instance_catalogue=a2_cat)['event_filter'],
-            '189,0,165,0,2,0,40;447',
-        )
+        # Valid selectors: custom max/range, within +-2, within +-0, no higher than +2, underleveled -2,
+        # explicit boss subset (sorted canonically), skull raid boss +-3 and -5, split wing.
+        for raw, expected in (
+            ('36,0,0,1,1,1,0,22,0,0', '36,0,0,1,1,1,0,22,0,0'),
+            ('36,0,0,1,1,1,18,22,0,0', '36,0,0,1,1,1,18,22,0,0'),
+            ('36,0,0,0,2,17,0,0,1,2;167,161', '36,0,0,0,2,17,0,0,1,2;161,167'),
+            ('36,0,0,1,1,0,0,0,1,0;161', '36,0,0,1,1,0,0,0,1,0;161'),
+            ('189,0,165,0,2,0,0,0,2,2;447', '189,0,165,0,2,0,0,0,2,2;447'),
+            ('36,0,0,0,2,0,0,0,3,2', '36,0,0,0,2,0,0,0,3,2'),
+            ('631,0,0,0,10,0,0,0,1,3', '631,0,0,0,10,0,0,0,1,3'),
+            ('631,0,0,0,10,0,0,0,3,5', '631,0,0,0,10,0,0,0,3,5'),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(
+                    management.validated({**base, 'event_filter': raw}, instance_catalogue=a2_cat)['event_filter'],
+                    expected,
+                )
 
         # Invalid selectors rejected cleanly
         for bad in (
-            '36,0,0,2,1,0,0',        # invalid size_mode
-            '36,0,0,0,0,0,0',        # group_size 0
-            '36,0,0,0,6,0,0',        # group_size > 5 max_players for Deadmines
-            '36,0,0,0,1,512,0',      # unused class 10 bit
-            '36,0,0,0,1,0,81',       # max_level > 80
-            '36,0,0,0,1,0,0;167,167',# duplicate boss ID
-            '36,0,0,0,1,0,0;999',    # boss not in Deadmines
-            '999,0,0,0,1,0,0',       # unknown instance
+            '36,0,0,2,1,0,0,0,0,0',        # invalid size_mode
+            '36,0,0,0,0,0,0,0,0,0',        # group_size 0
+            '36,0,0,0,6,0,0,0,0,0',        # group_size > 5 max_players for Deadmines
+            '36,0,0,0,1,512,0,0,0,0',      # unused class 10 bit
+            '36,0,0,0,1,0,0,81,0,0',       # max_level > 80
+            '36,0,0,0,1,0,25,20,0,0',      # min_level > max_level
+            '36,0,0,0,1,0,18,22,1,2',      # custom bounds combined with boss-relative mode
+            '36,0,0,0,1,0,0,0,0,2',        # non-zero offset with custom mode 0
+            '36,0,0,0,1,0,0,0,3,0',        # underleveled mode 3 requires offset >= 1
+            '36,0,0,0,1,0,0,0,3,20',       # offset -20 on lvl 20 boss -> lvl 0
+            '36,0,0,0,1,0,0,0,3,19;161',   # offset -19 on selected early boss Rhahk'zor lvl 19 -> lvl 0
+            '631,0,0,0,10,0,0,0,1,2',      # lvl 83 boss within +-2 -> min 81 > 80 cap
+            '36,0,0,0,1,0,0,0,0,0;167,167',# duplicate boss ID
+            '36,0,0,0,1,0,0,0,0,0;999',    # boss not in Deadmines
+            '999,0,0,0,1,0,0,0,0,0',       # unknown instance
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 management.validated({**base, 'event_filter': bad}, instance_catalogue=a2_cat)
@@ -413,7 +439,7 @@ class ChronicleManagementTests(unittest.TestCase):
         # Board boss checklist renders live in-progress boss_mask and earned state with Final boss marker
         rows = [
             dict(kind='character', guid=1, name='Hero', realm=2, running=1, totalKills=0),
-            dict(kind='card', id=200, rule_kind='instance_clear', event_filter='36,0,0,1,1,1,22',
+            dict(kind='card', id=200, rule_kind='instance_clear', event_filter='36,0,0,1,1,1,0,0,1,2',
                  type='boss', title='Deadmines Solo', text='Clear all bosses solo.', icon='INV_Misc_Bandana_03',
                  goal=1, target=0, minutes=30, points=20, amount=0, player=None, assisted=None, credited=0,
                  available=1, retired=0),
@@ -439,10 +465,10 @@ class ChronicleManagementTests(unittest.TestCase):
                  goal=1, points=5, icon='INV_Misc_Fish_02', minutes=5, display_order=0, event_filter='', retired=False),
             dict(id=2, revision=1, title='Deadmines Solo', objective='Clear Deadmines solo.',
                  kind='instance_clear', target=0, goal=1, points=20, icon='INV_Misc_Bandana_03', minutes=30,
-                 display_order=0, event_filter='36,0,0,1,1,1,22;167', retired=False),
+                 display_order=0, event_filter='36,0,0,1,1,1,0,0,1,2;167', retired=False),
             dict(id=3, revision=1, title='SM Library Duo', objective='Clear SM Library with 2.',
                  kind='instance_clear', target=0, goal=1, points=20, icon='INV_Misc_Book_09', minutes=30,
-                 display_order=0, event_filter='189,0,165,0,2,0,40;447', retired=False),
+                 display_order=0, event_filter='189,0,165,0,2,0,0,0,2,2;447', retired=False),
         ]
         target = {'definitions': [a2_defs[0]], 'requests': [], 'instanceCatalogue': a3_cat}
         changes = chronicles_sync.plan({'definitions': a2_defs, 'requests': []}, target)
