@@ -214,10 +214,26 @@ class OpenApiAndHttpTests(unittest.TestCase):
                 },
             }
 
+            groups_resp = {
+                'realm': 2,
+                'total_count': 1,
+                'groups': [{
+                    'id': 1, 'category': 'boss', 'title': 'The Expedition', 'subtitle': 'Understaffed runs',
+                    'icon': 'INV_Misc_Pick_02', 'series_mode': 'set', 'meta_definition_id': 300,
+                    'display_order': 100, 'member_ids': [300, 301],
+                }],
+            }
+
             with patch('dashboard.SkillsProvider', lambda: provider), \
                  patch.dict('os.environ', {'CHRONICLES_REALM': '2'}), \
                  patch('chronicles_management.read_recipe_catalogue_entries', lambda: CHRONICLES_CATALOGUE), \
-                 patch('chronicles_management.read_instance_catalogue', lambda: instance_cat):
+                 patch('chronicles_management.read_instance_catalogue', lambda: instance_cat), \
+                 patch('chronicles_management.list_groups', lambda category=None: (
+                     groups_resp if category in (None, 'boss') else (
+                         (_ for _ in ()).throw(ValueError('invalid category')) if category not in ('fish','visit','boss','hunt','pvp','quest','economy','professions')
+                         else {'realm': 2, 'total_count': 0, 'groups': []}
+                     )
+                 )):
                 server = ThreadingHTTPServer(('127.0.0.1', 0), dashboard.handler(fixture_cache(reader=lambda names: []), 0))
                 server.RequestHandlerClass = dashboard.handler(fixture_cache(reader=lambda names: []), server.server_port)
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -248,6 +264,11 @@ class OpenApiAndHttpTests(unittest.TestCase):
                     epic = json.load(urlopen(base + '/api/professions/recipes?skill=164&source=0&quality=4'))
                     self.assertEqual([r['spell_id'] for r in epic['recipes']], [7002])
 
+                    self.assertIn('/api/chronicles/groups', spec['paths'])
+                    grps = json.load(urlopen(base + '/api/chronicles/groups?category=boss'))
+                    self.assertEqual(grps['total_count'], 1)
+                    self.assertEqual(grps['groups'][0]['title'], 'The Expedition')
+
                     instances = json.load(urlopen(base + '/api/chronicles/instances'))
                     self.assertEqual(instances['total_count'], 2)
                     classic_d = json.load(urlopen(base + '/api/chronicles/instances?expansion=0&type=dungeon&q=dead'))
@@ -271,6 +292,8 @@ class OpenApiAndHttpTests(unittest.TestCase):
                         '/api/professions/recipes?skill=164&unknown=1',
                         '/api/professions/recipes?skill=164&source=99',
                         '/api/professions/recipes?skill=164&quality=9',
+                        '/api/chronicles/groups?unknown=1',
+                        '/api/chronicles/groups?category=invalid',
                         '/api/chronicles/instances?unknown=1',
                         '/api/chronicles/instances?expansion=9',
                         '/api/chronicles/instances?type=arena',

@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage achievements · Azeroth Chronicles</title><link rel="icon" href="/emblem.svg">
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=9"><link rel="stylesheet" href="/recipe-list.css?v=1">
-<script src="/appearance.js"></script><script src="/item-tooltip.js" defer></script><script src="/recipe-list.js?v=1" defer></script><script src="/chronicles-criteria.js?v=3" defer></script><script src="/chronicles-recipe-picker.js?v=1" defer></script><script src="/chronicles-manage.js?v=16" defer></script></head>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=10"><link rel="stylesheet" href="/recipe-list.css?v=1">
+<script src="/appearance.js"></script><script src="/item-tooltip.js" defer></script><script src="/recipe-list.js?v=1" defer></script><script src="/chronicles-criteria.js?v=4" defer></script><script src="/chronicles-recipe-picker.js?v=1" defer></script><script src="/chronicles-manage.js?v=17" defer></script></head>
 <body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
 <div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
 <nav class="page-nav" aria-label="Pages">
@@ -45,6 +45,26 @@
 </section>
 </div>
 </section>
+<section id="series-section" aria-labelledby="series-heading">
+<h2 id="series-heading">Achievement series &amp; chains</h2>
+<p>Group related achievements into a collapsible Series (<em>set</em>) or a folded progressive milestone ladder (<em>chain</em>), with an optional crowning Meta-Achievement.</p>
+<ul id="series-list" class="series-list"></ul>
+<form id="series-form" class="mailbox-tools">
+<label>Series action<select id="series-action"><option value="group_create">Create series</option><option value="group_edit">Edit series</option></select></label>
+<label id="series-pick-label" hidden>Series<select id="series-pick"></select></label>
+<label>Category<select id="series-category">
+<option value="boss">Dungeons &amp; Raids</option><option value="fish">Fishing</option><option value="visit">Exploration</option>
+<option value="hunt">Combat &amp; Hunting</option><option value="pvp">PvP</option><option value="quest">Progression</option>
+<option value="economy">Commerce</option><option value="professions">Professions</option></select></label>
+<label>Title<input id="series-title" maxlength="60" placeholder="e.g. The Expedition"></label>
+<label>Subtitle<input id="series-subtitle" maxlength="160" placeholder="Optional description"></label>
+<label>Mode<select id="series-mode"><option value="set">Series (collapsible group)</option><option value="chain">Chain (folded milestones)</option></select></label>
+<label>Crowning Meta<select id="series-meta"><option value="0">None</option></select></label>
+<label>Icon<input id="series-icon" maxlength="60" placeholder="Optional icon"></label>
+<label>Order<input id="series-order" type="number" min="0" max="10000000" placeholder="Automatic"></label>
+<button id="series-submit" class="gold-button" type="submit">Queue series change</button>
+</form>
+</section>
 <h2>Achievement editor</h2>
 <a href="#catalogue-heading">Back to catalogue</a>
 <form id="definition-form" class="mailbox-tools">
@@ -54,6 +74,7 @@
 <span id="display-fields" class="mailbox-tools">
 <label>Title<input id="title" maxlength="60"></label><label>Description<input id="objective" maxlength="220"></label>
 <label>Icon<input id="icon" value="INV_Misc_Book_09" maxlength="60"></label><label>Minutes<input id="minutes" type="number" min="0" max="1440" value="0"></label>
+<label id="group-label">Series / Chain<select id="group-id"><option value="0">None (ungrouped)</option></select></label>
 </span>
 <label id="place-label" hidden>Place before<select id="place-before"></select></label>
 <label id="display-order-label">Display order<input id="display-order" type="number" min="0" max="10000000" step="1" placeholder="Automatic" aria-describedby="display-order-note"></label>
@@ -256,6 +277,22 @@
 <div class="instance-boss-grid" id="ic-bosses"></div>
 </div>
 <small id="ic-hint" role="status"></small>
+</span>
+<span id="meta-filters" hidden>
+<label>Search achievements <input id="meta-search" type="search" maxlength="60" placeholder="Filter by title or ID…"></label>
+<label>Filter category <select id="meta-category-filter">
+<option value="">All categories</option><option value="boss">Dungeons &amp; Raids</option><option value="fish">Fishing</option>
+<option value="visit">Exploration</option><option value="hunt">Combat &amp; Hunting</option><option value="pvp">PvP</option>
+<option value="quest">Progression</option><option value="economy">Commerce</option><option value="professions">Professions</option></select></label>
+<div class="pvp-class-group">
+<div class="pvp-class-head"><span>Child achievements (1–64 non-meta achievements; set Goal = count for All, or less for Any K of N)</span>
+<span class="pvp-class-actions">
+<button type="button" id="meta-match-goal">Set Goal = Selected</button>
+<button type="button" id="meta-clear">Clear</button>
+</span></div>
+<div class="meta-picker-grid" id="meta-children"></div>
+</div>
+<small id="meta-hint" role="status"></small>
 </span>
 </div>
 </fieldset>

@@ -138,4 +138,38 @@ class ChronicleReadTelemetryTests(unittest.TestCase):
         # > 10 explicit spells -> X / N only (no expandable checklist)
         self.assertEqual(by_id[211]['criteria'], [])
 
+    def test_meta_criteria_and_series_groups(self):
+        import chronicles
+        rows = [
+            dict(kind='character', guid=1, name='Wix', realm=2, zone=33, level=80, totalKills=0, running=True),
+            dict(kind='group', id=1, category='boss', title='The Expedition', subtitle='Understaffed dungeon runs',
+                 icon='INV_Misc_Pick_02', series_mode='set', meta_definition_id=300, display_order=100),
+            dict(kind='group', id=2, category='boss', title='The Sunk Cost Fallacy', subtitle='Baron Rivendare ladder',
+                 icon='Ability_Mount_Undeadhorse', series_mode='chain', meta_definition_id=0, display_order=200),
+            dict(kind='card', id=300, rule_kind='meta', event_filter='301,302', group_id=1,
+                 type='boss', title='Expedition Veteran', text='Complete both runs.', icon='INV_Misc_Book_09',
+                 goal=2, target=3, minutes=0, points=50, amount=1, player=None, assisted=None,
+                 credited=0, available=1, retired=False),
+            dict(kind='card', id=301, rule_kind='instance_clear', event_filter='36,0,0,0,3,0,0,22,0,0', group_id=1,
+                 type='boss', title='The Short-Handed Expedition', text='Clear Deadmines.', icon='INV_Misc_Pick_02',
+                 goal=1, target=0, minutes=0, points=30, amount=1, player='2026-12-24 12:00:00', assisted=None,
+                 credited=30, available=1, retired=False),
+            dict(kind='card', id=302, rule_kind='instance_clear', event_filter='90,0,0,0,3,0,0,34,0,0', group_id=1,
+                 type='boss', title='Occupational Hazard', text='Clear Gnomeregan.', icon='INV_Misc_Gear_01',
+                 goal=1, target=0, minutes=0, points=50, amount=0, player=None, assisted=None,
+                 credited=0, available=1, retired=False),
+            dict(kind='def_title', id=301, title='The Short-Handed Expedition', earned=True),
+            dict(kind='def_title', id=302, title='Occupational Hazard', earned=False),
+        ]
+        board = chronicles.board_rows(rows, 2)
+        self.assertEqual([g['title'] for g in board['groups']], ['The Expedition', 'The Sunk Cost Fallacy'])
+        self.assertEqual(board['groups'][0]['meta_definition_id'], 300)
+        self.assertEqual(board['groups'][1]['series_mode'], 'chain')
+        meta_card = next(c for c in board['cards'] if c['id'] == 300)
+        self.assertEqual([(c['id'], c['label'], c['done']) for c in meta_card['criteria']], [
+            (301, 'The Short-Handed Expedition', True),
+            (302, 'Occupational Hazard', False),
+        ])
+
+
 

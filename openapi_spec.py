@@ -220,6 +220,56 @@ def build_spec(server_url=None, version=None):
                     },
                 },
             },
+            '/api/chronicles/groups': {
+                'get': {
+                    'tags': ['Chronicles'],
+                    'operationId': 'listChroniclesGroups',
+                    'summary': 'List Chronicles achievement series and chains',
+                    'description': (
+                        'Returns named achievement series (`set`) and sequential milestone chains (`chain`) '
+                        'configured on this realm, including optional crowning Meta-Achievement links and member IDs.'
+                    ),
+                    'parameters': [
+                        {
+                            'name': 'category',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional category filter (`fish`, `visit`, `boss`, `hunt`, `pvp`, `quest`, `economy`, `professions`).',
+                            'schema': {
+                                'type': 'string',
+                                'enum': ['fish', 'visit', 'boss', 'hunt', 'pvp', 'quest', 'economy', 'professions'],
+                            },
+                            'example': 'boss',
+                        },
+                    ],
+                    'responses': {
+                        '200': {
+                            'description': 'Achievement series and chains on this realm',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ChroniclesGroupsResponse'},
+                                },
+                            },
+                        },
+                        '400': {
+                            'description': 'Invalid query parameter value',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                        '503': {
+                            'description': 'Chronicles series catalogue unavailable on this realm',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
             '/api/chronicles/instances': {
                 'get': {
                     'tags': ['Chronicles'],
@@ -572,6 +622,36 @@ def build_spec(server_url=None, version=None):
                         'bosses': {
                             'type': 'array',
                             'items': {'$ref': '#/components/schemas/InstanceBossSummary'},
+                        },
+                    },
+                },
+                'ChroniclesGroupSummary': {
+                    'type': 'object',
+                    'required': [
+                        'id', 'category', 'title', 'subtitle', 'icon',
+                        'series_mode', 'meta_definition_id', 'display_order', 'member_ids',
+                    ],
+                    'properties': {
+                        'id': {'type': 'integer'},
+                        'category': {'type': 'string'},
+                        'title': {'type': 'string'},
+                        'subtitle': {'type': 'string'},
+                        'icon': {'type': 'string'},
+                        'series_mode': {'type': 'string', 'enum': ['set', 'chain']},
+                        'meta_definition_id': {'type': 'integer', 'description': '0 if no crowning Meta-Achievement is linked.'},
+                        'display_order': {'type': 'integer'},
+                        'member_ids': {'type': 'array', 'items': {'type': 'integer'}},
+                    },
+                },
+                'ChroniclesGroupsResponse': {
+                    'type': 'object',
+                    'required': ['realm', 'total_count', 'groups'],
+                    'properties': {
+                        'realm': {'type': 'integer'},
+                        'total_count': {'type': 'integer'},
+                        'groups': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/ChroniclesGroupSummary'},
                         },
                     },
                 },

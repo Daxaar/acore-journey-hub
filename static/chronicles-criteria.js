@@ -1,8 +1,93 @@
 'use strict';
 function chroniclesCriteria($,isFullEdit){
   const pvpEvents=new Set(['pvp_kill','pvp_duel','pvp_match','pvp_milestone','pvp_objective']);
-  const filteredEvents=new Set(['fish_filtered','hunt_count','hunt_distinct','recipe_collection','instance_clear',...pvpEvents]);
+  const filteredEvents=new Set(['fish_filtered','hunt_count','hunt_distinct','recipe_collection','instance_clear','meta',...pvpEvents]);
   const zoneKinds=new Set(['fish_filtered','hunt_count','hunt_distinct','pvp_kill','pvp_duel','pvp_objective']);
+  const maxMetaChildren=64, maxMetaBytes=768;
+  let metaDefinitions=[];
+  let selectedMetaIds=new Set();
+  function setMetaDefinitions(list){
+    metaDefinitions=(list||[]).filter(d=>d.kind!=='meta');
+    if($('meta-children'))renderMetaChildren();
+  }
+  function updateMetaHint(syncGoal=false){
+    const hint=$('meta-hint');
+    if(!hint)return;
+    const count=selectedMetaIds.size;
+    if(syncGoal&&count>0){
+      const g=Number($('goal').value)||0;
+      if(g===0||g>count)$('goal').value=String(count);
+    }
+    const goal=Number($('goal').value)||0;
+    if(!count){
+      hint.textContent='Select 1 to '+maxMetaChildren+' non-meta achievements.';
+      return;
+    }
+    if(goal>count){
+      hint.textContent='Selected '+count+' achievements — Goal ('+goal+') cannot exceed '+count+'.';
+      return;
+    }
+    hint.textContent=goal===count
+      ?'All '+count+' selected achievements must be earned.'
+      :'Any '+goal+' of the '+count+' selected achievements must be earned.';
+  }
+  function renderMetaChildren(){
+    const box=$('meta-children');
+    if(!box)return;
+    box.replaceChildren();
+    const search=($('meta-search')?.value||'').trim().toLowerCase();
+    const catFilter=$('meta-category-filter')?.value||'';
+    const currentId=$('action')?.value==='edit'?Number($('definition')?.value||0):0;
+    const categoryFor=d=>{
+      if(d.kind==='recipe_collection')return 'professions';
+      if(d.kind==='instance_clear'||d.kind==='boss')return 'boss';
+      if(d.kind==='visit')return 'visit';
+      if(d.kind.startsWith('hunt_'))return 'hunt';
+      if(d.kind.startsWith('pvp_'))return 'pvp';
+      if(d.kind==='character_state')return d.target===2?'economy':d.target===5?'professions':d.target===6?'pvp':'quest';
+      return 'fish';
+    };
+    const rows=metaDefinitions.filter(d=>{
+      if(d.id===currentId)return false;
+      if(catFilter&&categoryFor(d)!==catFilter)return false;
+      if(search&&!d.title.toLowerCase().includes(search)&&!String(d.id).includes(search))return false;
+      return true;
+    });
+    if(!rows.length){
+      const empty=document.createElement('small');
+      empty.textContent='No matching non-meta achievements.';
+      box.append(empty);
+    }else{
+      for(const d of rows){
+        const label=document.createElement('label');
+        label.className='event-filter-checkbox';
+        const cb=document.createElement('input');
+        cb.type='checkbox';
+        cb.value=String(d.id);
+        cb.checked=selectedMetaIds.has(d.id);
+        cb.addEventListener('change',()=>{
+          if(cb.checked){
+            if(selectedMetaIds.size>=maxMetaChildren){cb.checked=false;return;}
+            selectedMetaIds.add(d.id);
+          }else{
+            selectedMetaIds.delete(d.id);
+          }
+          updateMetaHint(true);
+        });
+        label.append(cb,document.createTextNode(' #'+d.id+' '+d.title+(d.retired?' (archived)':'')));
+        box.append(label);
+      }
+    }
+    updateMetaHint(false);
+  }
+  function clearMetaSelection(){
+    selectedMetaIds=new Set();
+    renderMetaChildren();
+  }
+  function matchMetaGoalToCount(){
+    if(selectedMetaIds.size>0)$('goal').value=String(selectedMetaIds.size);
+    updateMetaHint(false);
+  }
   const classNames=[[1,'Warrior'],[2,'Paladin'],[4,'Hunter'],[8,'Rogue'],[16,'Priest'],[32,'Death Knight'],[64,'Shaman'],[128,'Mage'],[256,'Warlock'],[1024,'Druid']];
   const maxInstanceBytes=768;
   let instanceCatalogue=null;
@@ -253,6 +338,10 @@ function chroniclesCriteria($,isFullEdit){
   }
   function clearBossSelection(){
     selectedBossIds=new Set();
+    selectedMetaIds=new Set();
+    if($('meta-search'))$('meta-search').value='';
+    if($('meta-category-filter'))$('meta-category-filter').value='';
+    if($('meta-children'))renderMetaChildren();
     renderInstanceBosses();
   }
   function referenceInstanceBoss(entry){
@@ -408,10 +497,12 @@ function chroniclesCriteria($,isFullEdit){
     $('pvp-objective-filters').hidden=kind!=='pvp_objective';
     $('recipe-filters').hidden=kind!=='recipe_collection';
     if($('instance-clear-filters'))$('instance-clear-filters').hidden=kind!=='instance_clear';
+    if($('meta-filters'))$('meta-filters').hidden=kind!=='meta';
     $('custom-zone-label').hidden=!showZone||$('event-zone').value!=='custom';
     $('custom-zone').disabled=$('custom-zone-label').hidden;
     if(kind==='recipe_collection')updateRecipeHint(false);
     if(kind==='instance_clear')updateInstanceHint();
+    if(kind==='meta')renderMetaChildren();
   }
   // Some stored flags have no checkbox. Keep them when editing the same rule.
   let killExtra=0, objectiveExtra=0;
@@ -534,6 +625,14 @@ function chroniclesCriteria($,isFullEdit){
       setInstanceClassMask(classMask);
       syncInstanceLevelControls();
       renderInstanceBosses();
+      return;
+    }
+    if(kind==='meta'){
+      const ids=(encoded||'').split(',').filter(Boolean).map(Number);
+      if(!ids.length||ids.length>maxMetaChildren||ids.some(id=>!Number.isInteger(id)||id<1||id>65535)||new Set(ids).size!==ids.length)
+        throw Error('Unsupported Meta-Achievement child list.');
+      selectedMetaIds=new Set(ids);
+      renderMetaChildren();
       return;
     }
     const [zone=0,type=0,rare=0,item=0,...entries]=nums;
@@ -679,6 +778,15 @@ function chroniclesCriteria($,isFullEdit){
         throw Error('Instance clear filter exceeds the '+maxInstanceBytes+'-byte server limit.');
       return encoded;
     }
+    if(kind==='meta'){
+      const ids=[...selectedMetaIds].sort((a,b)=>a-b);
+      if(!ids.length)throw Error('Select at least one child achievement for a Meta-Achievement.');
+      if(ids.length>maxMetaChildren)throw Error('Select at most '+maxMetaChildren+' child achievements.');
+      if(goal>ids.length)throw Error('Goal ('+goal+') exceeds the '+ids.length+' selected child achievements.');
+      const encoded=ids.join(',');
+      if(encoded.length>maxMetaBytes)throw Error('Meta-Achievement filter exceeds the '+maxMetaBytes+'-byte server limit.');
+      return encoded;
+    }
     const zone=readZone();
     if(kind==='fish_filtered')return [zone,0,0,Number($('fish-item').value)].join(',');
     const entries=$('creature-entries').value.trim();
@@ -709,6 +817,10 @@ function chroniclesCriteria($,isFullEdit){
     lastAutoSpellCount=0;
     icFallbackTarget=null;
     selectedBossIds=new Set();
+    selectedMetaIds=new Set();
+    if($('meta-search'))$('meta-search').value='';
+    if($('meta-category-filter'))$('meta-category-filter').value='';
+    if($('meta-children'))renderMetaChildren();
     if($('ic-expansion'))$('ic-expansion').value='';
     if($('ic-type'))$('ic-type').value='';
     if($('ic-size-mode'))$('ic-size-mode').value='0';
@@ -745,5 +857,6 @@ function chroniclesCriteria($,isFullEdit){
     return (hk?1:0)+(perBg?bgCount*wins:(bgCount?wins:0));
   }
   return {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint,
-    setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,syncInstanceLevelControls,updateInstanceHint};
+    setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,syncInstanceLevelControls,updateInstanceHint,
+    setMetaDefinitions,renderMetaChildren,clearMetaSelection,matchMetaGoalToCount,updateMetaHint};
 }

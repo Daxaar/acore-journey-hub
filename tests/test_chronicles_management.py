@@ -348,6 +348,7 @@ class ChronicleManagementTests(unittest.TestCase):
             self.assertEqual(chronicles_sync.incoming(good_payload), {'ok': True})
             mock_submit.assert_called_once()
 
+
     def test_instance_clear_validation_checklist_and_a3_sync(self):
         import chronicles_sync
         deadmines = {
@@ -489,6 +490,101 @@ class ChronicleManagementTests(unittest.TestCase):
                                 actions=changes[0]['actions'])
             self.assertEqual(chronicles_sync.incoming(good_payload), {'ok': True})
             mock_submit.assert_called_once()
+
+    def test_meta_validation_groups_and_sync(self):
+        import chronicles_management
+        import chronicles_sync
+        defs_by_id = {
+            1: {'id': 1, 'kind': 'fish'},
+            2: {'id': 2, 'kind': 'instance_clear'},
+            3: {'id': 3, 'kind': 'instance_clear'},
+            9: {'id': 9, 'kind': 'meta'},
+        }
+        groups_by_id = {1: {'id': 1, 'category': 'boss', 'title': 'The Expedition'}}
+        # Valid Meta (All-of-N and Any-K-of-N) with group assignment
+        ok = chronicles_management.validated(
+            dict(action='create', title='Expedition Veteran', objective='Earn 2 expedition runs.',
+                 icon='INV_Misc_Book_09', minutes=0, kind='meta', target=3, goal=2, points=50,
+                 event_filter='3,2', group_id=1),
+            definitions_by_id=defs_by_id, groups_by_id=groups_by_id,
+        )
+        self.assertEqual(ok['event_filter'], '2,3')
+        self.assertEqual(ok['group_id'], 1)
+        ok_any = chronicles_management.validated(
+            dict(action='create', title='Expedition Novice', objective='Earn 1 of 2 runs.',
+                 icon='INV_Misc_Book_09', minutes=0, kind='meta', target=3, goal=1, points=25,
+                 event_filter='2,3', group_id=0),
+            definitions_by_id=defs_by_id, groups_by_id=groups_by_id,
+        )
+        self.assertIsNone(ok_any['group_id'])
+        # Invalid Metas: nested meta, unknown ID, duplicates, goal > count, self-ref, bad target
+        for bad_payload, msg in (
+            (dict(action='create', title='Bad', objective='Bad.', icon='INV_Misc_Book_09', minutes=0,
+                  kind='meta', target=3, goal=1, points=10, event_filter='2,9'), 'depth-1'),
+            (dict(action='create', title='Bad', objective='Bad.', icon='INV_Misc_Book_09', minutes=0,
+                  kind='meta', target=3, goal=1, points=10, event_filter='2,99'), 'Unknown'),
+            (dict(action='create', title='Bad', objective='Bad.', icon='INV_Misc_Book_09', minutes=0,
+                  kind='meta', target=3, goal=1, points=10, event_filter='2,2'), 'Duplicate'),
+            (dict(action='create', title='Bad', objective='Bad.', icon='INV_Misc_Book_09', minutes=0,
+                  kind='meta', target=3, goal=3, points=10, event_filter='2,3'), 'exceeds'),
+            (dict(action='edit', definition_id=9, expected_revision=1, title='Bad', objective='Bad.',
+                  icon='INV_Misc_Book_09', minutes=0, kind='meta', target=3, goal=1, points=10,
+                  event_filter='2,9'), 'itself'),
+            (dict(action='create', title='Bad', objective='Bad.', icon='INV_Misc_Book_09', minutes=0,
+                  kind='meta', target=9, goal=1, points=10, event_filter='2'), 'Unknown target'),
+        ):
+            with self.assertRaisesRegex(ValueError, msg):
+                chronicles_management.validated(bad_payload, definitions_by_id=defs_by_id, groups_by_id=groups_by_id)
+
+        # Group CRUD validation
+        g_create = chronicles_management.validated(
+            dict(action='group_create', category='boss', title='The Sunk Cost Fallacy',
+                 subtitle='Repeatable mount farms', icon='Ability_Mount_Undeadhorse',
+                 series_mode='chain', meta_definition_id=0, display_order=200),
+            definitions_by_id=defs_by_id, groups_by_id=groups_by_id,
+        )
+        self.assertEqual((g_create['action'], g_create['kind'], g_create['target'], g_create['group_id']),
+                         ('group_create', 'boss', 1, None))
+        with self.assertRaisesRegex(ValueError, 'Meta-Achievement'):
+            chronicles_management.validated(
+                dict(action='group_create', category='boss', title='Bad Meta', series_mode='set',
+                     meta_definition_id=2),
+                definitions_by_id=defs_by_id, groups_by_id=groups_by_id,
+            )
+        g_reord = chronicles_management.validated(
+            dict(action='group_reorder', category='boss', before=[1, 2], after=[2, 1])
+        )
+        self.assertEqual(g_reord['ordering'], '1,2:2,1')
+
+        # A2 -> A3 sync: new group + new non-meta + new Meta linked to group
+        a2_groups = [dict(id=1, category='boss', title='The Expedition', subtitle='Understaffed runs',
+                          icon='INV_Misc_Pick_02', series_mode='set', meta_definition_id=3, display_order=100)]
+        a2_defs = [
+            dict(id=1, revision=1, title='Gone Fishing', objective='Catch a fish.', kind='fish', target=0,
+                 goal=1, points=5, icon='INV_Misc_Fish_02', minutes=5, display_order=0, group_id=0, event_filter='', retired=False),
+            dict(id=2, revision=1, title='Deadmines Trio', objective='Clear Deadmines with 3.', kind='fish', target=0,
+                 goal=1, points=30, icon='INV_Misc_Pick_02', minutes=20, display_order=0, group_id=1, event_filter='', retired=False),
+            dict(id=3, revision=1, title='Expedition Master', objective='Complete Expedition.', kind='meta', target=3,
+                 goal=1, points=50, icon='INV_Misc_Book_09', minutes=0, display_order=0, group_id=1, event_filter='2', retired=False),
+        ]
+        target = {'realm': 3, 'definitions': [a2_defs[0]], 'groups': [], 'requests': []}
+        pre, post, gdetails = chronicles_sync.group_plan({'groups': a2_groups}, target)
+        self.assertEqual(len(pre), 1)
+        self.assertEqual(pre[0]['meta_definition_id'], 0)
+        self.assertEqual(len(post), 1)
+        self.assertEqual(post[0]['meta_definition_id'], 3)
+        changes = chronicles_sync.plan({'definitions': a2_defs, 'groups': a2_groups, 'requests': []}, target)
+        self.assertEqual([(c['id'], c['error']) for c in changes], [(2, ''), (3, '')])
+        self.assertEqual(chronicles_sync.category(a2_defs[2]), 'boss')
+
+        batch_actions = pre + changes[0]['actions'] + changes[1]['actions'] + post
+        with patch.dict('os.environ', {'JOURNEY_HUB_CHRONICLES_REALM': '3'}), \
+                patch.object(chronicles_sync, 'read_catalogue', return_value=target), \
+                patch.object(chronicles_sync, 'submit', return_value={'ok': True}) as mock_submit:
+            payload = dict(target=chronicles_sync.catalogue_version(target), actions=batch_actions)
+            self.assertEqual(chronicles_sync.incoming(payload), {'ok': True})
+            mock_submit.assert_called_once()
+
 
 
 

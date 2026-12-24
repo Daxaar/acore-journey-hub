@@ -904,6 +904,18 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                 except ValueError as exc:self.json_response(400,{'ok':False,'error':str(exc)})
                 except DatabaseError:self.json_response(503,{'ok':False,'error':'Guild membership is unavailable.'})
                 except (OSError,KeyError,TypeError):self.json_response(503,{'ok':False,'error':'Live snapshot unavailable or invalid.'})
+            elif path == '/api/chronicles/groups':
+                try:
+                    params = parse_qs(urlsplit(self.path).query, keep_blank_values=False)
+                    unknown = set(params) - {'category'}
+                    if unknown:
+                        raise ValueError('Unknown query parameter: ' + ', '.join(sorted(unknown)) + '.')
+                    category = params['category'][0].strip() if 'category' in params else None
+                    self.json_response(200, chronicles_management.list_groups(category=category))
+                except ValueError as exc:
+                    self.json_response(400, {'error': str(exc)})
+                except (DatabaseError, OSError):
+                    self.json_response(503, {'error': 'Chronicles series catalogue is unavailable on this realm.'})
             elif path == '/api/chronicles/instances':
                 try:
                     params = parse_qs(urlsplit(self.path).query, keep_blank_values=False)

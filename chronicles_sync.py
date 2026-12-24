@@ -10,12 +10,13 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from chronicles import realm_id
 from chronicles_management import (
-    instance_clear_selector, read_catalogue, recipe_selector, submit, validated,
+    META_CATEGORIES, instance_clear_selector, meta_selector, read_catalogue, recipe_selector, submit, validated,
 )
 from mysql_access import DatabaseError
 
 PATH = '/api/chronicles/sync'
-DISPLAY = ('title', 'objective', 'icon', 'minutes', 'display_order')
+DISPLAY = ('title', 'objective', 'icon', 'minutes', 'display_order', 'group_id')
+GROUP_FIELDS = ('category', 'title', 'subtitle', 'icon', 'series_mode', 'meta_definition_id', 'display_order')
 RULE = ('kind', 'target', 'points')
 LOCK = Lock()
 MAX_SYNC_BYTES = 20_000
@@ -74,7 +75,7 @@ def fingerprint(value):
 
 
 def catalogue_version(catalogue):
-    return fingerprint([catalogue['realm'], catalogue['definitions'], catalogue['requests']])
+    return fingerprint([catalogue['realm'], catalogue['definitions'], catalogue.get('groups', []), catalogue['requests']])
 
 
 def encode_batch(payload):
@@ -99,8 +100,70 @@ def remote(url, path, payload=None, token=None):
         raise DatabaseError('A3 did not confirm the request. Refresh the sync list before trying again.') from exc
 
 
+def group_plan(source, target):
+    """Sync achievement_group definitions before achievement definitions.
+
+    New groups that link to a Meta-Achievement not yet present on A3 are created
+    with meta_definition_id=0 first, and a follow-up group_edit links the Meta
+    once definitions in the same batch are created.
+    """
+    src_groups = sorted(source.get('groups', []), key=lambda g: g['id'])
+    tgt_groups = {g['id']: g for g in target.get('groups', [])}
+    tgt_defs = {d['id']: d for d in target.get('definitions', [])}
+    next_gid = max(tgt_groups, default=0) + 1
+    pre_actions, post_actions, details = [], [], []
+    for grp in src_groups:
+        gid = grp['id']
+        prev = tgt_groups.get(gid)
+        meta_id = int(grp.get('meta_definition_id') or 0)
+        meta_ready = not meta_id or meta_id in tgt_defs
+        base_payload = {
+            'category': grp['category'],
+            'title': grp['title'],
+            'subtitle': grp.get('subtitle', ''),
+            'icon': grp.get('icon', ''),
+            'series_mode': grp.get('series_mode', 'set'),
+            'meta_definition_id': meta_id if meta_ready else 0,
+            'display_order': int(grp.get('display_order') or 0),
+        }
+        if prev is None:
+            if gid != next_gid:
+                raise ValueError(f'Series #{gid} ({grp["title"]}) cannot be synced because A3 would assign ID #{next_gid}.')
+            next_gid += 1
+            act = dict(action='group_create', **base_payload)
+            validated(act)
+            pre_actions.append(act)
+            details.append(f"New series: {grp['title']}")
+            if not meta_ready:
+                link_act = dict(action='group_edit', group_id=gid, **{**base_payload, 'meta_definition_id': meta_id})
+                validated(link_act)
+                post_actions.append(link_act)
+        else:
+            changed = any(prev.get(k) != grp.get(k) for k in GROUP_FIELDS)
+            if changed:
+                act = dict(action='group_edit', group_id=gid, **base_payload)
+                validated(act)
+                pre_actions.append(act)
+                details.append(f"Updated series: {grp['title']}")
+                if not meta_ready:
+                    link_act = dict(action='group_edit', group_id=gid, **{**base_payload, 'meta_definition_id': meta_id})
+                    validated(link_act)
+                    post_actions.append(link_act)
+    src_ids = {g['id'] for g in src_groups}
+    for gid, prev in sorted(tgt_groups.items()):
+        if gid not in src_ids:
+            act = dict(action='group_delete', group_id=gid)
+            validated(act)
+            post_actions.append(act)
+            details.append(f"Removed series: {prev['title']}")
+    return pre_actions, post_actions, details
+
+
 def plan(source, target):
     current = {row['id']: row for row in target['definitions']}
+    projected_defs = dict(current)
+    for row in source['definitions']:
+        projected_defs.setdefault(row['id'], row)
     target_recipes = target.get('recipeCatalogue') if 'recipeCatalogue' in target else None
     target_instances = target.get('instanceCatalogue') if 'instanceCatalogue' in target else None
     copies = {item['definition_id']: item['result'] for item in source['requests']
@@ -110,7 +173,7 @@ def plan(source, target):
     for row in source['definitions']:
         id_ = row['id']
         previous = current.get(id_)
-        display = {key: row[key] for key in DISPLAY}
+        display = {key: row.get(key, 0 if key == 'group_id' else '') for key in DISPLAY}
         actions, details = [], []
         error = ''
         if previous is None:
@@ -136,7 +199,7 @@ def plan(source, target):
                 details.append(f"Check ID {id_} matches the same achievement on both realms")
             rule_changed = (any(row[key] != previous[key] for key in RULE)
                             or row.get('event_filter', '') != previous.get('event_filter', ''))
-            changed = [key for key in DISPLAY if key != 'display_order' and row[key] != previous[key]]
+            changed = [key for key in DISPLAY if key != 'display_order' and row.get(key, 0 if key == 'group_id' else '') != previous.get(key, 0 if key == 'group_id' else '')]
             if rule_changed:
                 if 'has_progress' in previous and not previous['has_progress']:
                     if row['kind'] != previous['kind']:
@@ -184,6 +247,8 @@ def plan(source, target):
                             validated(action, recipe_catalogue=target_recipes)
                         elif act_kind == 'instance_clear':
                             validated(action, instance_catalogue=target_instances)
+                        elif act_kind == 'meta':
+                            validated(action, definitions_by_id=projected_defs)
                         else:
                             validated(action)
                             if (action['action'] in ('requirement', 'duplicate')
@@ -194,6 +259,11 @@ def plan(source, target):
                                     and row['kind'] == 'instance_clear' and target_instances is not None):
                                 instance_clear_selector({'event_filter': row.get('event_filter', '')},
                                                         action['goal'], instance_catalogue=target_instances)
+                            elif (action['action'] in ('requirement', 'duplicate')
+                                    and row['kind'] == 'meta'):
+                                meta_selector({'event_filter': row.get('event_filter', '')},
+                                              action['goal'], definitions_by_id=projected_defs,
+                                              self_id=action.get('definition_id'))
                 except ValueError as exc:
                     error = str(exc)
             changes.append(dict(id=id_, title=row['title'], details=details, actions=actions, error=error,
@@ -209,6 +279,8 @@ def category(row):
         return 'professions'
     if kind == 'instance_clear':
         return 'boss'
+    if kind == 'meta':
+        return META_CATEGORIES.get(row['target'], 'boss')
     if kind == 'character_state':
         return {2: 'economy', 5: 'professions', 6: 'pvp'}.get(row['target'], 'quest')
     if kind.startswith(('hunt_', 'pvp_')):
@@ -279,7 +351,8 @@ def order_plan(source, target):
         # New slots or explicit numeric positions cannot be expressed as a
         # permutation. Preserve A3 text even if an A2 edit is left unchecked.
         for row in changed:
-            action = dict(action='edit', definition_id=row['id'], **{k: row[k] for k in DISPLAY})
+            action = dict(action='edit', definition_id=row['id'],
+                          **{k: row.get(k, 0 if k == 'group_id' else '') for k in DISPLAY})
             action['display_order'] = desired[row['id']]
             validated(action)
             actions.append(action)
@@ -291,6 +364,7 @@ def review(url):
     target = remote(url, '/api/chronicles/manage')
     if target.get('realm') != 3 or not target.get('canReceiveSync'):
         raise DatabaseError('A3 catalogue sync is unavailable.')
+    pre_groups, post_groups, group_details = group_plan(source, target)
     changes = plan(source, target)
     orders, count = order_plan(source, target)
     pending = any(item['status'] == 'pending' for item in target['requests'])
@@ -298,11 +372,13 @@ def review(url):
     # Match the JSON encoder used by remote(), including escaped non-ASCII text.
     for change in changes:
         change['actionBytes'] = len(json.dumps(change['actions']).encode()) - 2
+    base_actions = pre_groups + orders + post_groups
     return {'changes': changes, 'pending': pending, 'target': target_version,
             'orders': orders, 'orderCount': count,
+            'groupPreActions': pre_groups, 'groupPostActions': post_groups, 'groupDetails': group_details,
             'queuedOrders': len(projected), 'waitingForA2': waiting,
-            'review': fingerprint([changes, orders, projected, waiting]), 'maxBytes': MAX_SYNC_BYTES,
-            'emptyBytes': len(json.dumps(dict(target=target_version, actions=orders)).encode())}
+            'review': fingerprint([changes, orders, pre_groups, post_groups, projected, waiting]), 'maxBytes': MAX_SYNC_BYTES,
+            'emptyBytes': len(json.dumps(dict(target=target_version, actions=base_actions)).encode())}
 
 
 def outgoing(payload=None):
@@ -314,7 +390,11 @@ def outgoing(payload=None):
         if payload is None:
             return result
         ids = payload.get('ids')
-        if (not isinstance(ids, list) or (not ids and not result['orders']) or any(type(id_) is not int for id_ in ids)
+        pre_groups = result.get('groupPreActions') or []
+        post_groups = result.get('groupPostActions') or []
+        has_group_changes = bool(pre_groups or post_groups)
+        if (not isinstance(ids, list) or (not ids and not result['orders'] and not has_group_changes)
+                or any(type(id_) is not int for id_ in ids)
                 or len(set(ids)) != len(ids) or payload.get('review') != result['review']
                 or payload.get('target') != result['target'] or result['pending']):
             raise ValueError('Refresh the list and select changes when A3 has no pending requests.')
@@ -325,7 +405,9 @@ def outgoing(payload=None):
         available = [item['id'] for item in result['changes'] if item['new']]
         if new_ids != available[:len(new_ids)]:
             raise ValueError('Select new achievements in ID order so A3 assigns matching IDs.')
-        actions = result['orders'] + [action for item in selected for action in item['actions']]
+        actions = (pre_groups + result['orders']
+                   + [action for item in selected for action in item['actions']]
+                   + post_groups)
         if len(actions) > 128:
             raise ValueError('Select fewer changes. A3 can queue 128 requests at a time.')
         batch = {'target': result['target'], 'actions': actions}
@@ -347,26 +429,60 @@ def incoming(payload):
                 not isinstance(action, dict) for action in actions):
             raise ValueError('Send up to 128 catalogue requests.')
         target_defs = {row['id']: row for row in target['definitions']}
+        target_groups = {row['id']: row for row in target.get('groups', [])}
+        projected_defs = dict(target_defs)
+        projected_groups = dict(target_groups)
+        next_def_id = max(projected_defs, default=0) + 1
+        next_grp_id = max(projected_groups, default=0) + 1
         target_recipes = target.get('recipeCatalogue') if 'recipeCatalogue' in target else None
         target_instances = target.get('instanceCatalogue') if 'instanceCatalogue' in target else None
         for action in actions:
+            act_name = action.get('action')
             act_kind = action.get('kind')
-            if act_kind == 'recipe_collection':
-                validated(action, recipe_catalogue=target_recipes if target_recipes is not None else {})
+            if act_name == 'group_create':
+                validated(action, definitions_by_id=projected_defs, groups_by_id=projected_groups)
+                projected_groups[next_grp_id] = {'id': next_grp_id}
+                next_grp_id += 1
+            elif act_name in ('group_edit', 'group_delete', 'group_reorder'):
+                validated(action, definitions_by_id=projected_defs, groups_by_id=projected_groups)
+                if act_name == 'group_delete':
+                    projected_groups.pop(action.get('group_id'), None)
+            elif act_kind == 'recipe_collection':
+                validated(action, recipe_catalogue=target_recipes if target_recipes is not None else {},
+                          groups_by_id=projected_groups)
             elif act_kind == 'instance_clear':
-                validated(action, instance_catalogue=target_instances if target_instances is not None else {})
-            elif action.get('action') in ('requirement', 'duplicate'):
-                ref = target_defs.get(action.get('definition_id'))
+                validated(action, instance_catalogue=target_instances if target_instances is not None else {},
+                          groups_by_id=projected_groups)
+            elif act_kind == 'meta':
+                validated(action, definitions_by_id=projected_defs, groups_by_id=projected_groups)
+            elif act_name in ('requirement', 'duplicate'):
+                ref = projected_defs.get(action.get('definition_id'))
                 if ref and ref.get('kind') == 'recipe_collection':
-                    validated(action)
+                    validated(action, groups_by_id=projected_groups)
                     recipe_selector({'event_filter': ref.get('event_filter', '')},
                                     action['goal'],
                                     recipe_catalogue=target_recipes if target_recipes is not None else {})
                 elif ref and ref.get('kind') == 'instance_clear':
-                    validated(action)
+                    validated(action, groups_by_id=projected_groups)
                     instance_clear_selector({'event_filter': ref.get('event_filter', '')},
                                             action['goal'],
                                             instance_catalogue=target_instances if target_instances is not None else {})
+                elif ref and ref.get('kind') == 'meta':
+                    validated(action, groups_by_id=projected_groups)
+                    meta_selector({'event_filter': ref.get('event_filter', '')},
+                                  action['goal'], definitions_by_id=projected_defs,
+                                  self_id=action.get('definition_id'))
+                else:
+                    validated(action, groups_by_id=projected_groups)
+            else:
+                validated(action, groups_by_id=projected_groups)
+            if act_name == 'create':
+                projected_defs[next_def_id] = {'id': next_def_id, 'kind': act_kind}
+                next_def_id += 1
+            elif act_name == 'duplicate':
+                ref = projected_defs.get(action.get('definition_id')) or {}
+                projected_defs[next_def_id] = {'id': next_def_id, 'kind': ref.get('kind', '')}
+                next_def_id += 1
         kwargs = {}
         if any(action.get('kind') == 'recipe_collection' for action in actions):
             kwargs['recipe_catalogue'] = target_recipes if target_recipes is not None else {}

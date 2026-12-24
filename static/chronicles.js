@@ -33,8 +33,9 @@
     }
     el('notice').textContent=note;
   }
-  function renderRow(parent,a){
+  function renderRow(parent,a,chainMeta=null){
     const row=node(parent,'article',null,'achievement-row'+(a.player?' earned':''));
+    row.id='card-'+a.id;
     const main=node(row,'div',null,'achievement-main');
     const tile=node(main,'span','✦','achievement-icon');
     tile.setAttribute('aria-hidden','true');
@@ -46,7 +47,12 @@
       icon.src='/icons/'+encodeURIComponent(a.icon.toLowerCase())+'.jpg';
     }
     const name=node(main,'div',null,'achievement-name');
-    node(name,'h3',a.title);
+    const titleEl=node(name,'h3',a.title);
+    if(chainMeta){
+      node(titleEl,'span','Tier '+chainMeta.tier+' / '+chainMeta.total,'chain-badge');
+    }else if(a.rule_kind==='meta'){
+      node(titleEl,'span','Meta','chain-badge');
+    }
     const description=node(name,'p',a.text);
     if(a.type==='boss'&&a.target){
       const ref=wowheadLink('↗','npc',a.target);
@@ -55,6 +61,7 @@
     }
     const tags=[];
     tags.push(categories[a.type]||'Other');
+    if(chainMeta)tags.push(chainMeta.group.title);
     if(a.minutes)tags.push('~'+a.minutes+' min');
     if(a.player)tags.push(a.player==='unknown'?'Earned (date unknown)':'Earned '+String(a.player).slice(0,10));
     if(a.assisted)tags.push(a.assisted==='unknown'?'Assisted (date unknown)':'Assisted '+String(a.assisted).slice(0,10));
@@ -68,6 +75,27 @@
     bar.setAttribute('aria-label',a.title+' Player progress');
     const points=node(main,'div',null,'achievement-points');
     node(points,'strong',a.points);node(points,'span','points');
+    if(chainMeta&&chainMeta.members.length>1){
+      const key='chain:'+chainMeta.group.id;
+      const details=node(row,'details',null,'achievement-criteria');
+      details.open=expanded.has(key);
+      node(details,'summary','Chain tiers · '+chainMeta.earned+' / '+chainMeta.total);
+      const items=node(details,'ul');
+      for(const [idx,m] of chainMeta.members.entries()){
+        const done=!!m.player;
+        const when=done?(m.player==='unknown'?' · Earned':' · '+String(m.player).slice(0,10)):'';
+        const li=node(items,'li',null,(!done&&m.goal>1?'criterion-bar':'')+(done?' done':''));
+        const txt=(done?'✓ ':'○ ')+'Tier '+(idx+1)+': '+m.title+' ('+m.points+' pts)'+when+(!done?' · '+m.amount.toLocaleString()+' / '+m.goal.toLocaleString():'');
+        if(!done&&m.goal>1){
+          node(li,'span',txt);
+          const pbar=node(li,'progress');
+          pbar.max=m.goal;pbar.value=m.amount;
+        }else{
+          li.textContent=txt;
+        }
+      }
+      details.addEventListener('toggle',()=>{if(details.open)expanded.add(key);else expanded.delete(key);});
+    }
     const criteria=a.criteria?.length?a.criteria:(a.locations||[]).map(z=>({label:z.label,amount:z.visited?1:0,goal:1,done:!!z.visited}));
     if(criteria.length){
       const details=node(row,'details',null,'achievement-criteria');
@@ -80,6 +108,27 @@
           node(li,'span',(c.done?'✓ ':'○ ')+c.label+' · '+c.amount.toLocaleString()+' / '+c.goal.toLocaleString());
           const pbar=node(li,'progress');
           pbar.max=c.goal;pbar.value=c.amount;
+        }else if(a.rule_kind==='meta'&&c.id){
+          const li=node(items,'li',null,c.done?'done':'');
+          const link=node(li,'a',(c.done?'✓ ':'○ ')+c.label,'meta-criterion-link');
+          link.href='#card-'+c.id;
+          link.addEventListener('click',ev=>{
+            ev.preventDefault();
+            let target=document.getElementById('card-'+c.id);
+            if(!target&&category){
+              category='';
+              renderList();
+              target=document.getElementById('card-'+c.id);
+            }
+            if(target){
+              const parentSeries=target.closest('details.chronicle-series');
+              if(parentSeries)parentSeries.open=true;
+              target.scrollIntoView({behavior:'smooth',block:'center'});
+              target.classList.remove('card-highlight');
+              void target.offsetWidth;
+              target.classList.add('card-highlight');
+            }
+          });
         }else{
           node(items,'li',(c.done?'✓ ':'○ ')+c.label,c.done?'done':'');
         }
@@ -89,13 +138,13 @@
   }
   function renderList(){
     // The API already orders each category by catalogue position, then ID.
-    const group=a=>a.retired?'archived':a.type;
-    const keys=Object.keys(categories).filter(key=>board.cards.some(a=>group(a)===key));
-    const cards=keys.flatMap(key=>board.cards.filter(a=>group(a)===key));
+    const groupOf=a=>a.retired?'archived':a.type;
+    const keys=Object.keys(categories).filter(key=>board.cards.some(a=>groupOf(a)===key));
+    const cards=keys.flatMap(key=>board.cards.filter(a=>groupOf(a)===key));
     if(category&&!keys.includes(category))category='';
     const nav=el('categories');nav.replaceChildren();
     for(const key of ['',...keys]){
-      const rows=key?cards.filter(a=>group(a)===key):cards;
+      const rows=key?cards.filter(a=>groupOf(a)===key):cards;
       const b=node(nav,'button',key?(categories[key]||'Other'):'All');
       b.type='button';
       b.setAttribute('aria-pressed',String(key===category));
@@ -104,8 +153,61 @@
     }
     el('list-title').textContent=category?(categories[category]||'Other'):'Adventure Board';
     const list=el('cards');list.replaceChildren();
-    const visible=cards.filter(a=>!category||group(a)===category);
-    for(const a of visible.sort((a,b)=>Number(!!b.player)-Number(!!a.player)))renderRow(list,a);
+    const visible=cards.filter(a=>!category||groupOf(a)===category);
+    const allGroups=(board.groups||[]).filter(g=>!category||g.category===category);
+    if(!allGroups.length||category==='archived'){
+      for(const a of [...visible].sort((a,b)=>Number(!!b.player)-Number(!!a.player)))renderRow(list,a);
+    }else{
+      const byId=new Map(visible.map(a=>[a.id,a]));
+      const used=new Set();
+      let renderedSeries=false;
+      for(const g of allGroups){
+        const members=[];
+        if(g.meta_definition_id&&byId.has(g.meta_definition_id)&&!used.has(g.meta_definition_id)){
+          members.push(byId.get(g.meta_definition_id));
+          used.add(g.meta_definition_id);
+        }
+        for(const a of visible){
+          if(Number(a.group_id)===g.id&&!used.has(a.id)){
+            members.push(a);
+            used.add(a.id);
+          }
+        }
+        if(!members.length)continue;
+        renderedSeries=true;
+        if(g.series_mode==='chain'){
+          members.sort((a,b)=>a.goal-b.goal||a.id-b.id);
+          const earned=members.filter(m=>m.player).length;
+          let activeIdx=members.findIndex(m=>!m.player);
+          if(activeIdx<0)activeIdx=members.length-1;
+          renderRow(list,members[activeIdx],{group:g,members,tier:activeIdx+1,total:members.length,earned});
+        }else{
+          const doneCount=members.filter(m=>m.player).length;
+          const sKey='series:'+g.id;
+          const box=node(list,'details',null,'chronicle-series');
+          box.open=!expanded.has('closed:'+sKey);
+          const sum=node(box,'summary',null,'series-summary');
+          const titleWrap=node(sum,'div',null,'series-title-wrap');
+          node(titleWrap,'strong',g.title);
+          if(g.subtitle)node(titleWrap,'small',g.subtitle);
+          const prog=node(sum,'div',null,'series-progress');
+          node(prog,'span',doneCount+' / '+members.length);
+          const pbar=node(prog,'progress');
+          pbar.max=members.length;pbar.value=doneCount;
+          const body=node(box,'div',null,'series-cards');
+          const metaCard=g.meta_definition_id&&members[0]?.id===g.meta_definition_id?members[0]:null;
+          const rest=metaCard?members.slice(1):members;
+          if(metaCard)renderRow(body,metaCard);
+          for(const m of [...rest].sort((a,b)=>Number(!!b.player)-Number(!!a.player)))renderRow(body,m);
+          box.addEventListener('toggle',()=>{if(box.open)expanded.delete('closed:'+sKey);else expanded.add('closed:'+sKey);});
+        }
+      }
+      const ungrouped=visible.filter(a=>!used.has(a.id));
+      if(ungrouped.length){
+        if(renderedSeries)node(list,'h4','Other Achievements','series-other-heading');
+        for(const a of [...ungrouped].sort((a,b)=>Number(!!b.player)-Number(!!a.player)))renderRow(list,a);
+      }
+    }
     if(!list.childElementCount)node(list,'p','No achievements available.');
   }
   async function load(name,background=false){

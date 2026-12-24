@@ -18,8 +18,10 @@
     pvp_objective:['World PvP objectives, loot & raids',[]],
     recipe_collection:['Crafting Recipe Collection',[]],
     instance_clear:['Dungeon or raid clear challenge',[]],
+    meta:['Meta-Achievement (earn listed achievements)',[[3,'Dungeons & Raids'],[1,'Fishing'],[2,'Exploration'],[4,'Combat & Hunting'],[5,'PvP'],[6,'Progression'],[7,'Commerce'],[8,'Professions']]],
     character_state:['Saved character progress',[[1,'Level'],[2,'Gold held'],[3,'Played days'],[4,'Distinct quests'],[5,'Lowest base Fishing, Cooking and First Aid skill'],[6,'Lifetime honorable kills']]]
   };
+  const metaCategories={1:'fish',2:'visit',3:'boss',4:'hunt',5:'pvp',6:'quest',7:'economy',8:'professions'};
   const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons & Raids',hunt:'Combat & Hunting',pvp:'PvP',quest:'Progression',
     economy:'Commerce',professions:'Professions',archived:'Archived',withheld:'Withheld'};
   const drafts=new Map();
@@ -28,10 +30,11 @@
   let dragged=null;
   let selectedCategory='';
   let progressCheckSeq=0, progressLoading=false, progressError="";
-  let token='', definitions=[], canPublish=false;
+  let token='', definitions=[], groups=[], canPublish=false;
   const correctionTypes = new Set([...Object.keys(types).filter(k=>k!=='pvp_milestone'),'fish_filtered']);
   const {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint,
-    setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,syncInstanceLevelControls,updateInstanceHint} =
+    setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,syncInstanceLevelControls,updateInstanceHint,
+    setMetaDefinitions,renderMetaChildren,clearMetaSelection,matchMetaGoalToCount,updateMetaHint} =
     chroniclesCriteria($,isFullEdit);
   const recipePicker=typeof window!=='undefined'&&window.chroniclesRecipePicker?
     window.chroniclesRecipePicker($,{request,onApply:()=>updateRecipeHint(true)}):{clearCache(){},close(){}};
@@ -188,9 +191,10 @@
       selectAll.checked=available>0&&ids.size===available;
       selectAll.indeterminate=ids.size>0&&ids.size<available;
       const rows=snapshot.changes.filter(change=>ids.has(change.id));
-      const count=rows.reduce((n,row)=>n+row.actions.length,snapshot.orders.length);
+      const baseActions=(snapshot.orders?.length||0)+(snapshot.groupPreActions?.length||0)+(snapshot.groupPostActions?.length||0);
+      const count=rows.reduce((n,row)=>n+row.actions.length,baseActions);
       // The A2 encoder separates adjacent actions with a comma and space.
-      const bytes=rows.reduce((n,row)=>n+row.actionBytes,snapshot.emptyBytes)+2*Math.max(0,rows.length+(snapshot.orders.length?1:0)-1);
+      const bytes=rows.reduce((n,row)=>n+row.actionBytes,snapshot.emptyBytes)+2*Math.max(0,rows.length+(baseActions?1:0)-1);
       const over=bytes>snapshot.maxBytes||count>128;
       message.textContent=(over?'Select fewer changes. ':'')+
         bytes+' / '+snapshot.maxBytes+' bytes, '+count+' / 128 requests.';
@@ -210,13 +214,17 @@
       orderNote.textContent='';
       try {
         snapshot=await request('/api/chronicles/sync');
+        const groupChanges=(snapshot.groupPreActions?.length||0)+(snapshot.groupPostActions?.length||0);
         if(snapshot.orderCount)orderNote.textContent='Sync will automatically apply A2 ordering to '+
           snapshot.orderCount+' existing achievement'+(snapshot.orderCount===1?'':'s')+
           ' on A3 at its next worldserver startup. No selection is needed for ordering.';
+        if(snapshot.groupDetails?.length)orderNote.textContent+=(orderNote.textContent?' ':'')+
+          'Series updates included: '+snapshot.groupDetails.join('; ')+'.';
         if(snapshot.queuedOrders)orderNote.textContent+=' The review includes the order queued on A2, which still needs applying on A2.';
         if(snapshot.waitingForA2)orderNote.textContent+=' Other pending A2 changes can sync after A2 applies them.';
         message.textContent=snapshot.pending?'A3 has changes queued for its next worldserver startup.':
-          snapshot.changes.length?'Choose the catalogue changes to queue on A3.':'No further changes to sync.';
+          snapshot.changes.length?'Choose the catalogue changes to queue on A3.':
+          groupChanges?'Series changes are ready to sync to A3.':'No further changes to sync.';
         for(const change of snapshot.changes){
           const label=document.createElement('label');
           const checkbox=document.createElement('input');
@@ -230,7 +238,7 @@
           row.append(label,detail);
           list.append(row);
         }
-        send.hidden=snapshot.pending||(!snapshot.orderCount&&!snapshot.changes.some(change=>!change.error));
+        send.hidden=snapshot.pending||(!snapshot.orderCount&&!groupChanges&&!snapshot.changes.some(change=>!change.error));
         review.disabled=false;
         if(!send.hidden)checkSelection();
       } catch(error){message.textContent=error.message;}
@@ -267,7 +275,7 @@
     const createWindow=editOrCreate&&selectedKind==='fish_window';
     const copyWindow=action==='duplicate'&&row?.kind==='fish_window';
     const filterKind=editOrCreate?selectedKind:action==='duplicate'&&row?.event_filter?row.kind:'';
-    $('target-label').hidden=legacySelected||createWindow||filteredEvents.has(filterKind)||!(types[selectedKind]?.[1]?.length);
+    $('target-label').hidden=legacySelected||createWindow||(filteredEvents.has(filterKind)&&selectedKind!=='meta')||!(types[selectedKind]?.[1]?.length);
     filterFields(filterKind);
     $('time-window').hidden=!(createWindow||copyWindow);
     updateProgressNote(row);
@@ -309,6 +317,7 @@
     if(action!=='edit')syncKindDropdown(row,false);
     if((action==='edit'||action==='duplicate')&&row){
       for(const key of ['title','objective','icon','minutes'])$(key).value=row[key];
+      if($('group-id'))$('group-id').value=String(row.group_id||0);
       if(action==='edit'){
         if(!row.has_progress){
           populateRuleFromRow(row);
@@ -342,6 +351,7 @@
     if(achievement.kind.startsWith('pvp_'))return 'pvp';
     if(achievement.kind==='recipe_collection')return 'professions';
     if(achievement.kind==='instance_clear')return 'boss';
+    if(achievement.kind==='meta')return metaCategories[achievement.target]||'boss';
     if(achievement.kind==='visit'||achievement.kind==='boss')return achievement.kind;
     if(achievement.kind==='character_state'){
       if(achievement.target===2)return 'economy';
@@ -540,6 +550,8 @@
         const name=addNode(main,'div',null,'achievement-name');
         addNode(name,'h3',row.title);
         addNode(name,'p',row.objective);
+        const grp=row.group_id?groups.find(g=>g.id===row.group_id):null;
+        if(grp)addNode(name,'small',(grp.series_mode==='chain'?'Chain: ':'Series: ')+grp.title,'achievement-tags');
         if(category==='withheld')addNode(name,'small','Unavailable in the addon','achievement-tags');
         const points=addNode(main,'div',null,'achievement-points');
         addNode(points,'strong',row.points);
@@ -580,12 +592,86 @@
       status.textContent=message;
     };
   }
+  function renderSeries(){
+    const list=$('series-list');
+    if(!list)return;
+    list.replaceChildren();
+    const grpSelect=$('group-id');
+    if(grpSelect){
+      const cur=grpSelect.value;
+      grpSelect.replaceChildren(new Option('None (ungrouped)','0'));
+      for(const g of groups)grpSelect.add(new Option(g.title+' ('+(categories[g.category]||g.category)+(g.series_mode==='chain'?' · chain':'')+')',String(g.id)));
+      if([...grpSelect.options].some(o=>o.value===cur))grpSelect.value=cur;
+    }
+    const metaSelect=$('series-meta');
+    if(metaSelect){
+      const cur=metaSelect.value;
+      metaSelect.replaceChildren(new Option('None','0'));
+      for(const d of definitions.filter(x=>x.kind==='meta'&&!x.retired))metaSelect.add(new Option('#'+d.id+' '+d.title,String(d.id)));
+      if([...metaSelect.options].some(o=>o.value===cur))metaSelect.value=cur;
+    }
+    const pick=$('series-pick');
+    if(pick){
+      const cur=pick.value;
+      pick.replaceChildren(...groups.map(g=>new Option('#'+g.id+' '+g.title,String(g.id))));
+      if(groups.some(g=>String(g.id)===cur))pick.value=cur;
+    }
+    if(!groups.length){
+      const li=document.createElement('li');
+      li.textContent='No series or chains configured yet.';
+      list.append(li);
+      return;
+    }
+    for(const g of groups){
+      const li=addNode(list,'li',null,'series-manage-row');
+      const info=addNode(li,'div');
+      addNode(info,'strong',g.title+' ('+(g.series_mode==='chain'?'Chain':'Series')+')');
+      const metaDef=g.meta_definition_id?definitions.find(d=>d.id===g.meta_definition_id):null;
+      const count=definitions.filter(d=>d.group_id===g.id&&!d.retired).length;
+      const metaLabel=metaDef?' · Meta: '+metaDef.title:'';
+      addNode(info,'small',(categories[g.category]||g.category)+' · '+count+' achievements'+metaLabel+(g.subtitle?' · '+g.subtitle:''));
+      const actions=addNode(li,'div',null,'order-actions');
+      actionButton(actions,'Edit','Edit '+g.title,()=>{
+        $('series-action').value='group_edit';
+        $('series-pick').value=String(g.id);
+        fillSeriesForm();
+        $('series-form').scrollIntoView({behavior:'smooth',block:'nearest'});
+      },!canPublish);
+      actionButton(actions,'Delete','Delete '+g.title,async()=>{
+        if(!canPublish)return;
+        try{
+          await request('/api/chronicles/manage',{action:'group_delete',group_id:g.id});
+          await load();
+          report('Series delete queued. Select Apply changes now to publish on A2.');
+        }catch(error){report(error.message);}
+      },!canPublish);
+    }
+  }
+  function fillSeriesForm(){
+    if(!$('series-action'))return;
+    const editing=$('series-action').value==='group_edit';
+    $('series-pick-label').hidden=!editing;
+    if(editing){
+      const g=groups.find(x=>String(x.id)===$('series-pick').value);
+      if(g){
+        $('series-category').value=g.category;
+        $('series-title').value=g.title;
+        $('series-subtitle').value=g.subtitle||'';
+        $('series-mode').value=g.series_mode||'set';
+        $('series-meta').value=String(g.meta_definition_id||0);
+        $('series-icon').value=g.icon||'';
+        $('series-order').value=g.display_order||'';
+      }
+    }
+  }
   async function load(){
     try{
       const data=await request('/api/chronicles/manage');
       definitions=data.definitions;
+      groups=data.groups||[];
       setRecipeCatalogue(data.recipeCatalogue);
       setInstanceCatalogue(data.instanceCatalogue);
+      setMetaDefinitions(definitions);
       showPublication(data);
       pendingOrders=new Map(data.requests.filter(item=>item.action==='reorder'&&item.status==='pending')
         .map(item=>[item.category,(item.ordering.split(':')[1]||'').split(',').map(Number)]));
@@ -615,6 +701,8 @@
       if(!data.requests.length){const entry=document.createElement('li');entry.textContent='No catalogue changes recorded.';list.append(entry);}
       $('manage-content').hidden=false;canPublish=data.canPublish;
       if(data.canSync)showSync();
+      renderSeries();
+      fillSeriesForm();
       renderCatalogue();
       report(data.canPublish?'':'The catalogue writer is unavailable on this Hub.');
       fill(true);
@@ -648,6 +736,7 @@
         for(const key of ['title','objective','icon'])payload[key]=$(key).value;
         payload.minutes=Number($('minutes').value);
         payload.display_order=Number($('display-order').value);
+        if($('group-id'))payload.group_id=Number($('group-id').value)||0;
       }
       if(action==='edit'&&isFullEdit()){
         const row=chosen();
@@ -682,7 +771,7 @@
         if(row.event_filter){
           const eventFilter=selector(row.kind,payload.goal);
           if(eventFilter!==row.event_filter){
-            Object.assign(payload,{action:'create',kind:row.kind,target:0,event_filter:eventFilter});
+            Object.assign(payload,{action:'create',kind:row.kind,target:row.kind==='meta'?Number($('target').value)||row.target:0,event_filter:eventFilter});
             delete payload.definition_id;
             delete payload.expected_revision;
           }
@@ -742,9 +831,38 @@
   if($('ic-class-all'))$('ic-class-all').onclick=()=>{setInstanceClassMask(1535);updateInstanceHint();};
   if($('ic-boss-all'))$('ic-boss-all').onclick=clearBossSelection;
   if($('ic-boss-final'))$('ic-boss-final').onclick=selectFinalBossOnly;
+  if($('meta-search'))$('meta-search').addEventListener('input',renderMetaChildren);
+  if($('meta-category-filter'))$('meta-category-filter').addEventListener('change',renderMetaChildren);
+  if($('meta-clear'))$('meta-clear').onclick=clearMetaSelection;
+  if($('meta-match-goal'))$('meta-match-goal').onclick=matchMetaGoalToCount;
+  $('goal').addEventListener('input',()=>updateMetaHint(false));
+  if($('series-action'))$('series-action').addEventListener('change',fillSeriesForm);
+  if($('series-pick'))$('series-pick').addEventListener('change',fillSeriesForm);
+  if($('series-form'))$('series-form').onsubmit=async event=>{
+    event.preventDefault();
+    if(!canPublish)return;
+    try{
+      const act=$('series-action').value;
+      const payload={
+        action:act,
+        category:$('series-category').value,
+        title:$('series-title').value,
+        subtitle:$('series-subtitle').value,
+        series_mode:$('series-mode').value,
+        meta_definition_id:Number($('series-meta').value)||0,
+        icon:$('series-icon').value,
+        display_order:Number($('series-order').value)||0,
+      };
+      if(act==='group_edit')payload.group_id=Number($('series-pick').value);
+      await request('/api/chronicles/manage',payload);
+      await load();
+      report('Series change queued. Select Apply changes now to publish on A2.');
+    }catch(error){report(error.message);}
+  };
   $('catalogue-create').onclick=()=>{
     $('action').value='create';
     for(const key of ['title','objective','display-order'])$(key).value='';
+    if($('group-id'))$('group-id').value='0';
     resetEventFilters($('kind').value);
     fill(false);
     $('definition-form').scrollIntoView({behavior:'smooth',block:'nearest'});

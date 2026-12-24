@@ -26,8 +26,24 @@ TYPES = {
     'pvp_objective': (0,),
     'recipe_collection': (0,),
     'instance_clear': (0,),
+    'meta': (1, 2, 3, 4, 5, 6, 7, 8),
     'character_state': (1, 2, 3, 4, 5, 6),
 }
+
+META_CATEGORIES = {
+    1: 'fish',
+    2: 'visit',
+    3: 'boss',
+    4: 'hunt',
+    5: 'pvp',
+    6: 'quest',
+    7: 'economy',
+    8: 'professions',
+}
+GROUP_CATEGORIES = frozenset(META_CATEGORIES.values())
+SERIES_MODES = {'set': 0, 'chain': 1}
+MAX_META_CHILDREN = 64
+MAX_META_SELECTOR_BYTES = 768
 
 INSTANCE_EXPANSIONS = {0: 'Classic', 1: 'TBC', 2: 'WotLK'}
 INSTANCE_TYPES = {1: 'Dungeon', 2: 'Raid'}
@@ -108,7 +124,7 @@ def display_text(payload, key, limit):
 
 
 PVP_EVENTS = {'pvp_kill', 'pvp_duel', 'pvp_match', 'pvp_milestone', 'pvp_objective'}
-FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct', 'recipe_collection', 'instance_clear'} | PVP_EVENTS
+FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct', 'recipe_collection', 'instance_clear', 'meta'} | PVP_EVENTS
 
 
 def recipe_source_codes(mask):
@@ -408,13 +424,130 @@ def instance_clear_selector(payload, goal, instance_catalogue=None):
     return canonical
 
 
-def event_selector(payload, kind, goal, recipe_catalogue=None, instance_catalogue=None):
+def meta_selector(payload, goal, definitions_by_id=None, self_id=None):
+    selector = payload.get('event_filter')
+    if not isinstance(selector, str) or not selector:
+        raise ValueError('Choose at least one child achievement for a Meta-Achievement.')
+    if len(selector.encode('utf-8')) > MAX_META_SELECTOR_BYTES:
+        raise ValueError(f'Meta-Achievement filter exceeds the {MAX_META_SELECTOR_BYTES}-byte server limit.')
+    if ';' in selector or not re.fullmatch(r'[0-9]{1,5}(?:,[0-9]{1,5})*', selector):
+        raise ValueError('Enter comma-separated numeric child achievement IDs.')
+    raw_ids = list(map(int, selector.split(',')))
+    if any(not 1 <= cid <= 65535 for cid in raw_ids):
+        raise ValueError('Child achievement IDs must be between 1 and 65535.')
+    seen = set()
+    dupes = []
+    for cid in raw_ids:
+        if cid in seen and cid not in dupes:
+            dupes.append(cid)
+        seen.add(cid)
+    if dupes:
+        raise ValueError('Duplicate child achievement IDs are not allowed: ' + ', '.join(map(str, dupes)) + '.')
+    if len(raw_ids) > MAX_META_CHILDREN:
+        raise ValueError(f'Select at most {MAX_META_CHILDREN} child achievements.')
+    if self_id and self_id in seen:
+        raise ValueError('A Meta-Achievement cannot reference itself.')
+    if goal > len(raw_ids):
+        raise ValueError(f'Goal ({goal}) exceeds the {len(raw_ids)} selected child achievements.')
+    if definitions_by_id is not None:
+        missing = [str(cid) for cid in raw_ids if cid not in definitions_by_id]
+        if missing:
+            raise ValueError('Unknown child achievement IDs: ' + ', '.join(missing) + '.')
+        nested = [str(cid) for cid in raw_ids if definitions_by_id[cid].get('kind') == 'meta']
+        if nested:
+            raise ValueError('Meta-Achievements cannot reference other Meta-Achievements (depth-1 only): '
+                             + ', '.join(nested) + '.')
+    canonical = ','.join(map(str, sorted(raw_ids)))
+    if len(canonical.encode('utf-8')) > MAX_META_SELECTOR_BYTES:
+        raise ValueError(f'Meta-Achievement filter exceeds the {MAX_META_SELECTOR_BYTES}-byte server limit.')
+    return canonical
+
+
+def optional_text(payload, key, limit):
+    value = payload.get(key)
+    if value is None:
+        return ''
+    if not isinstance(value, str):
+        raise ValueError(f'Enter {key} as plain text.')
+    value = value.strip()
+    if len(value.encode('utf-8')) > limit or any(ch in value for ch in '|\r\n\t\0'):
+        raise ValueError(f'Enter {key} using up to {limit} bytes of plain text.')
+    return value
+
+
+def group_request(payload, definitions_by_id=None, groups_by_id=None):
+    action = payload.get('action')
+    if action == 'group_reorder':
+        category, before, after = (payload.get(key) for key in ('category', 'before', 'after'))
+        if not isinstance(category, str) or category not in GROUP_CATEGORIES:
+            raise ValueError('Choose a valid category to reorder series.')
+        for ids in (before, after):
+            if (not isinstance(ids, list) or not 2 <= len(ids) <= 65535
+                    or any(type(id_) is not int or not 1 <= id_ <= 65535 for id_ in ids)
+                    or len(set(ids)) != len(ids)):
+                raise ValueError('Choose a valid series order.')
+        if before == after or set(before) != set(after):
+            raise ValueError('Reorder the same series within one category.')
+        ordering = ':'.join(','.join(map(str, ids)) for ids in (before, after))
+        return dict(action='group_reorder', kind=category, title=CATEGORY_NAMES[category] + ' series order',
+                    ordering=ordering)
+    if action == 'group_delete':
+        gid = bounded(payload, 'group_id', 1, 65535)
+        if groups_by_id is not None and gid not in groups_by_id:
+            raise ValueError(f'Series #{gid} does not exist.')
+        return dict(action='group_delete', definition_id=0, group_id=gid)
+    # group_create / group_edit
+    category = payload.get('category')
+    if not isinstance(category, str) or category not in GROUP_CATEGORIES:
+        raise ValueError('Choose an achievement category for this series.')
+    title = display_text(payload, 'title', 60)
+    subtitle = optional_text(payload, 'subtitle', 160)
+    icon = optional_text(payload, 'icon', 60)
+    if icon and not re.fullmatch('[A-Za-z0-9_]+', icon):
+        raise ValueError('Use an in-game icon texture name for the series icon.')
+    mode = payload.get('series_mode', 'set')
+    if mode not in SERIES_MODES:
+        raise ValueError("series_mode must be 'set' or 'chain'.")
+    raw_meta = payload.get('meta_definition_id', 0)
+    if raw_meta is None:
+        raw_meta = 0
+    if type(raw_meta) is not int or not 0 <= raw_meta <= 65535:
+        raise ValueError('meta_definition_id must be 0 (none) or an existing Meta-Achievement ID.')
+    if raw_meta and definitions_by_id is not None:
+        meta_def = definitions_by_id.get(raw_meta)
+        if not meta_def or meta_def.get('kind') != 'meta':
+            raise ValueError(f'Achievement #{raw_meta} is not an existing Meta-Achievement.')
+    item = dict(
+        action=action,
+        definition_id=raw_meta,
+        title=title,
+        objective=subtitle,
+        kind=category,
+        target=SERIES_MODES[mode],
+        icon=icon,
+    )
+    if 'display_order' in payload:
+        item['display_order'] = bounded(payload, 'display_order', 0, 10_000_000)
+    if action == 'group_edit':
+        gid = bounded(payload, 'group_id', 1, 65535)
+        if groups_by_id is not None and gid not in groups_by_id:
+            raise ValueError(f'Series #{gid} does not exist.')
+        item['group_id'] = gid
+    else:
+        item['group_id'] = None
+    return item
+
+
+def event_selector(payload, kind, goal, recipe_catalogue=None, instance_catalogue=None,
+                   definitions_by_id=None, self_id=None):
     if kind in PVP_EVENTS:
         return pvp_selector(payload, kind, goal)
     if kind == 'recipe_collection':
         return recipe_selector(payload, goal, recipe_catalogue=recipe_catalogue)
     if kind == 'instance_clear':
         return instance_clear_selector(payload, goal, instance_catalogue=instance_catalogue)
+    if kind == 'meta':
+        return meta_selector(payload, goal, definitions_by_id=definitions_by_id, self_id=self_id)
     selector = payload.get('event_filter')
     if not isinstance(selector, str) or len(selector) > 768:
         raise ValueError('Choose valid zone, creature or fish filters.')
@@ -459,7 +592,8 @@ PROGRESS_EXISTS_SQL = (
 )
 
 
-def validate_rule(payload, allow_legacy=False, recipe_catalogue=None, instance_catalogue=None):
+def validate_rule(payload, allow_legacy=False, recipe_catalogue=None, instance_catalogue=None,
+                  definitions_by_id=None, self_id=None):
     kind = payload.get('kind')
     if allow_legacy and kind in ('visit', 'boss'):
         if payload.get('event_filter'):
@@ -477,7 +611,7 @@ def validate_rule(payload, allow_legacy=False, recipe_catalogue=None, instance_c
         raise ValueError('Choose different start and end times.')
     caps = {'fish_zones': 200, 'fish_species': 200, 'fish': 65535, 'fish_window': 65535,
             'fish_junk': 65535, 'fish_filtered': 65535, 'hunt_distinct': 500, 'recipe_collection': 5000,
-            'instance_clear': 1000}
+            'instance_clear': 1000, 'meta': MAX_META_CHILDREN}
     cap = caps.get(kind, 1_000_000)
     if kind == 'character_state':
         cap = {1: 80, 5: 450}.get(target, cap)
@@ -491,14 +625,19 @@ def validate_rule(payload, allow_legacy=False, recipe_catalogue=None, instance_c
             payload, kind, goal,
             recipe_catalogue=recipe_catalogue,
             instance_catalogue=instance_catalogue,
+            definitions_by_id=definitions_by_id,
+            self_id=self_id,
         )
     return rule
 
 
-def validated(payload, recipe_catalogue=None, instance_catalogue=None):
+def validated(payload, recipe_catalogue=None, instance_catalogue=None,
+              definitions_by_id=None, groups_by_id=None):
     action = payload.get('action')
     if action == 'reorder':
         return reorder_request(payload)
+    if action in ('group_create', 'group_edit', 'group_delete', 'group_reorder'):
+        return group_request(payload, definitions_by_id=definitions_by_id, groups_by_id=groups_by_id)
     if action not in ('create', 'edit', 'retire', 'restore', 'requirement', 'duplicate'):
         raise ValueError('Choose a catalogue action.')
     item = {'action': action, 'definition_id': 0 if action == 'create' else bounded(payload, 'definition_id', 1, 65535)}
@@ -507,12 +646,22 @@ def validated(payload, recipe_catalogue=None, instance_catalogue=None):
                     icon=display_text(payload, 'icon', 60), minutes=bounded(payload, 'minutes', 0, 1440))
         if 'display_order' in payload:
             item['display_order'] = bounded(payload, 'display_order', 0, 10_000_000)
+        if 'group_id' in payload:
+            raw_gid = payload.get('group_id')
+            if raw_gid is None or raw_gid == 0:
+                item['group_id'] = None
+            else:
+                gid = bounded(payload, 'group_id', 1, 65535)
+                if groups_by_id is not None and gid not in groups_by_id:
+                    raise ValueError(f'Series #{gid} does not exist.')
+                item['group_id'] = gid
         if not re.fullmatch('[A-Za-z0-9_]+', item['icon']):
             raise ValueError('Use an in-game icon texture name.')
     if action == 'edit' and 'expected_revision' in payload:
         item['expected_revision'] = bounded(payload, 'expected_revision', 1, 65534)
         item.update(validate_rule(payload, allow_legacy=True, recipe_catalogue=recipe_catalogue,
-                                  instance_catalogue=instance_catalogue))
+                                  instance_catalogue=instance_catalogue,
+                                  definitions_by_id=definitions_by_id, self_id=item['definition_id']))
     if action == 'duplicate':
         item.update(goal=bounded(payload, 'goal', 1, 1_000_000),
                     points=bounded(payload, 'points', 0, 250),
@@ -524,7 +673,8 @@ def validated(payload, recipe_catalogue=None, instance_catalogue=None):
             item['objective'] = display_text(payload, 'objective', 220)
     if action == 'create':
         item.update(validate_rule(payload, allow_legacy=False, recipe_catalogue=recipe_catalogue,
-                                  instance_catalogue=instance_catalogue))
+                                  instance_catalogue=instance_catalogue,
+                                  definitions_by_id=definitions_by_id))
     return item
 
 
@@ -705,6 +855,52 @@ class InstanceCatalogueProvider:
         }
 
 
+def list_groups(category=None, reader=read_inventory_sql):
+    realm = realm_id()
+    if not realm:
+        raise DatabaseError('Chronicles is not configured for this realm.')
+    if category is not None:
+        if not isinstance(category, str) or category not in GROUP_CATEGORIES:
+            raise ValueError('category must be one of: ' + ', '.join(sorted(GROUP_CATEGORIES)) + '.')
+    rows = reader(PREFIX + f"""
+SELECT JSON_OBJECT('row','realm','id',realm) FROM azeroth_chronicles.installation WHERE singleton=1 AND realm={realm};
+SELECT JSON_OBJECT('row','group','id',g.id,'category',g.category,'title',g.title,'subtitle',g.subtitle,
+ 'icon',g.icon,'series_mode',g.series_mode,'meta_definition_id',COALESCE(g.meta_definition_id,0),'display_order',g.display_order)
+FROM azeroth_chronicles.achievement_group g
+ORDER BY COALESCE(NULLIF(g.display_order,0),g.id*100),g.id;
+SELECT JSON_OBJECT('row','member','id',d.id,'group_id',d.group_id)
+FROM azeroth_chronicles.definition d
+LEFT JOIN azeroth_chronicles.catalogue_retired r ON r.definition_id=d.id
+WHERE d.group_id IS NOT NULL AND r.definition_id IS NULL
+ORDER BY COALESCE(NULLIF(d.display_order,0),d.id*100),d.id;
+COMMIT;""")
+    if not any(row.get('row') == 'realm' and row['id'] == realm for row in rows):
+        raise DatabaseError('Chronicles group realm mismatch.')
+    members_by_group = {}
+    for r in rows:
+        if r.get('row') == 'member':
+            members_by_group.setdefault(int(r['group_id']), []).append(int(r['id']))
+    items = []
+    for r in rows:
+        if r.get('row') != 'group':
+            continue
+        if category is not None and r.get('category') != category:
+            continue
+        gid = int(r['id'])
+        items.append({
+            'id': gid,
+            'category': str(r['category']),
+            'title': str(r['title']),
+            'subtitle': str(r.get('subtitle') or ''),
+            'icon': str(r.get('icon') or ''),
+            'series_mode': 'chain' if r.get('series_mode') == 'chain' else 'set',
+            'meta_definition_id': int(r.get('meta_definition_id') or 0),
+            'display_order': int(r.get('display_order') or 0),
+            'member_ids': members_by_group.get(gid, []),
+        })
+    return {'realm': realm, 'total_count': len(items), 'groups': items}
+
+
 def read_catalogue(reader=read_inventory_sql):
     realm = realm_id()
     if not realm:
@@ -713,14 +909,18 @@ def read_catalogue(reader=read_inventory_sql):
 SELECT JSON_OBJECT('row','realm','id',realm) FROM azeroth_chronicles.installation WHERE singleton=1 AND realm={realm};
 SELECT JSON_OBJECT('row','definition','id',d.id,'revision',d.revision,'title',d.title,'objective',d.objective,'kind',d.kind,
  'target',d.target,'goal',d.goal,'points',d.points,'icon',d.icon,'minutes',d.minutes,
- 'display_order',d.display_order,'event_filter',COALESCE(f.selector,''),'retired',r.definition_id IS NOT NULL,'archived',COALESCE(r.show_archive,0),
+ 'display_order',d.display_order,'group_id',COALESCE(d.group_id,0),'event_filter',COALESCE(f.selector,''),'retired',r.definition_id IS NOT NULL,'archived',COALESCE(r.show_archive,0),
  'has_progress',{PROGRESS_EXISTS_SQL},
  'has_catch_filter',EXISTS(SELECT 1 FROM azeroth_chronicles.catch_filter cf WHERE cf.definition_id=d.id))
 FROM azeroth_chronicles.definition d LEFT JOIN azeroth_chronicles.event_filter f ON f.definition_id=d.id
 LEFT JOIN azeroth_chronicles.catalogue_retired r ON r.definition_id=d.id
 ORDER BY d.id;
-SELECT JSON_OBJECT('row','request','id',id,'definition_id',definition_id,'action',action,
- 'title',title,'category',IF(action='reorder',kind,''),'ordering',IF(action='reorder',IF(status='pending',ordering,''),''),'status',status,'result',result,'previous_goal',previous_goal,'goal',goal,'when',submitted_utc)
+SELECT JSON_OBJECT('row','group','id',g.id,'category',g.category,'title',g.title,'subtitle',g.subtitle,
+ 'icon',g.icon,'series_mode',g.series_mode,'meta_definition_id',COALESCE(g.meta_definition_id,0),'display_order',g.display_order)
+FROM azeroth_chronicles.achievement_group g
+ORDER BY COALESCE(NULLIF(g.display_order,0),g.id*100),g.id;
+SELECT JSON_OBJECT('row','request','id',id,'definition_id',definition_id,'group_id',COALESCE(group_id,0),'action',action,
+ 'title',title,'category',IF(action IN('reorder','group_reorder'),kind,''),'ordering',IF(action IN('reorder','group_reorder'),IF(status='pending',ordering,''),''),'status',status,'result',result,'previous_goal',previous_goal,'goal',goal,'when',submitted_utc)
 FROM azeroth_chronicles.catalogue_request
 WHERE status='pending' OR id IN (SELECT id FROM (
  SELECT id FROM azeroth_chronicles.catalogue_request ORDER BY id DESC LIMIT 64
@@ -741,7 +941,18 @@ COMMIT;""")
         raise DatabaseError('Chronicles editor realm mismatch.')
     recipe_catalogue = {str(r['id']): [int(r['skill']), int(r['mask'])] for r in rows if r.get('row') == 'recipe'}
     instance_catalogue = build_instance_catalogue(rows)
+    groups = [{
+        'id': int(r['id']),
+        'category': str(r['category']),
+        'title': str(r['title']),
+        'subtitle': str(r.get('subtitle') or ''),
+        'icon': str(r.get('icon') or ''),
+        'series_mode': 'chain' if r.get('series_mode') == 'chain' else 'set',
+        'meta_definition_id': int(r.get('meta_definition_id') or 0),
+        'display_order': int(r.get('display_order') or 0),
+    } for r in rows if r.get('row') == 'group']
     return {'realm': realm, 'definitions': [r for r in rows if r.get('row') == 'definition'],
+            'groups': groups,
             'requests': [r for r in rows if r.get('row') == 'request'],
             'recipeCatalogue': recipe_catalogue,
             'instanceCatalogue': instance_catalogue,
@@ -772,22 +983,42 @@ COMMIT;""")
 
 
 def sql_value(value):
+    if value is None:
+        return 'NULL'
     return str(value) if type(value) is int else "CONVERT(0x"+value.encode().hex()+" USING utf8mb4)"
 
 
-def submit(payload, run=subprocess.run, recipe_catalogue=None, instance_catalogue=None, reader=read_inventory_sql):
+def submit(payload, run=subprocess.run, recipe_catalogue=None, instance_catalogue=None,
+           definitions_by_id=None, groups_by_id=None, reader=read_inventory_sql):
     batch = isinstance(payload, list)
     raw_items = payload if batch else [payload]
     needs_recipes = any(isinstance(item, dict) and item.get('kind') == 'recipe_collection' for item in raw_items)
     needs_instances = any(isinstance(item, dict) and item.get('kind') == 'instance_clear' for item in raw_items)
+    needs_meta_or_groups = any(
+        isinstance(item, dict) and (
+            item.get('kind') == 'meta'
+            or str(item.get('action') or '').startswith('group_')
+            or (item.get('group_id') not in (None, 0))
+        )
+        for item in raw_items
+    )
     if needs_recipes and recipe_catalogue is None:
         recipe_catalogue = read_recipe_catalogue(reader)
     if needs_instances and instance_catalogue is None:
         instance_catalogue = read_instance_catalogue(reader)
+    if needs_meta_or_groups and (definitions_by_id is None or groups_by_id is None):
+        if reader is read_inventory_sql and not batch:
+            cat = read_catalogue(reader=reader)
+            if definitions_by_id is None:
+                definitions_by_id = {d['id']: d for d in cat['definitions']}
+            if groups_by_id is None:
+                groups_by_id = {g['id']: g for g in cat.get('groups', [])}
     items = [validated(
                 item,
                 recipe_catalogue=recipe_catalogue if item.get('kind') == 'recipe_collection' else None,
                 instance_catalogue=instance_catalogue if item.get('kind') == 'instance_clear' else None,
+                definitions_by_id=definitions_by_id,
+                groups_by_id=groups_by_id,
              )
              for item in raw_items]
     realm = realm_id()

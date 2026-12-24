@@ -84,6 +84,17 @@ assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,0,0,3,20", 1, &icat)));
 assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,0,0,0,0;999", 1, &icat)));
 assert(!bool(readInstanceClearFilter("36,0,0,0,1,0,0,0,0,0;167,167", 1, &icat)));
 assert(!bool(readInstanceClearFilter("999,0,0,0,1,0,0,0,0,0", 1, &icat)));
+std::map<Id, Kind> metaKinds{{1, Kind::Fish}, {2, Kind::InstanceClear}, {3, Kind::InstanceClear}, {9, Kind::Meta}};
+auto mAll = readMetaFilter("2,3", 2, 0, &metaKinds);
+assert(mAll && mAll->children == (std::set<Id>{2, 3}));
+auto mAny = readMetaFilter("1,2,3", 2, 0, &metaKinds);
+assert(mAny && mAny->children.size() == 3);
+assert(!bool(readMetaFilter("2,3", 3, 0, &metaKinds)));       // goal > count
+assert(!bool(readMetaFilter("2,2", 1, 0, &metaKinds)));       // duplicate
+assert(!bool(readMetaFilter("2,9", 1, 0, &metaKinds)));       // nested meta rejected (depth-1)
+assert(!bool(readMetaFilter("2,99", 1, 0, &metaKinds)));      // missing child
+assert(!bool(readMetaFilter("2,3", 1, 2, &metaKinds)));       // self-reference
+assert(!bool(readMetaFilter("2;3", 1, 0, &metaKinds)));       // semicolon disallowed
 """
 with tempfile.TemporaryDirectory() as tmp:
     exe = Path(tmp)/'selectors'
