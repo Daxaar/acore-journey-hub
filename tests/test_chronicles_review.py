@@ -63,21 +63,45 @@ class AccessTests(HubServer):
 
 class SyncSizeTests(unittest.TestCase):
     def test_encoded_boundary(self):
+        limit = sync.MAX_SYNC_BYTES
         batch = dict(target='t'*64, actions=[dict(title='é')])
-        batch['actions'][0]['title'] += 'x'*(20000-len(sync.encode_batch(batch)))
-        self.assertEqual(len(sync.encode_batch(batch)), 20000)
+        batch['actions'][0]['title'] += 'x'*(limit-len(sync.encode_batch(batch)))
+        self.assertEqual(len(sync.encode_batch(batch)), limit)
         batch['actions'][0]['title'] += 'y'
-        with self.assertRaisesRegex(ValueError, '20,001.*20,000'):
+        with self.assertRaisesRegex(ValueError, f'{limit+1:,}.*{limit:,}'):
             sync.encode_batch(batch)
 
     @patch.object(sync, 'destination', return_value='http://localhost')
     @patch.object(sync, 'remote')
     def test_no_remote_post_on_overflow(self, remote, destination):
-        item = dict(id=1, new=False, error='', actions=[dict(title='x'*20000)])
+        item = dict(id=1, new=False, error='', actions=[dict(title='x'*sync.MAX_SYNC_BYTES)])
         with patch.object(sync, 'review', return_value=dict(changes=[item], orders=[], review='r', target='t', pending=False)):
             with self.assertRaisesRegex(ValueError, 'Select fewer'):
                 sync.outgoing(dict(ids=[1], review='r', target='t'))
         remote.assert_not_called()
+
+    @patch.object(sync, 'destination', return_value='http://localhost')
+    @patch.object(sync, 'remote')
+    def test_partial_batch_defers_unselected_meta_group_link(self, remote, destination):
+        remote.side_effect = [dict(token='tok'), dict(ok=True)]
+        pre = [dict(action='group_create', category='boss', title='The Expedition', subtitle='', icon='',
+                    series_mode='set', meta_definition_id=0, display_order=100)]
+        post = [dict(action='group_edit', group_id=1, category='boss', title='The Expedition', subtitle='', icon='',
+                     series_mode='set', meta_definition_id=20, display_order=100)]
+        c1 = dict(id=10, new=True, error='', actions=[dict(action='create', title='Child 1')])
+        c2 = dict(id=20, new=True, error='', actions=[dict(action='create', title='Meta 1')])
+        rev = dict(changes=[c1, c2], orders=[], groupPreActions=pre, groupPostActions=post,
+                   review='r', target='t', pending=False)
+        with patch.object(sync, 'review', return_value=rev):
+            sync.outgoing(dict(ids=[10], review='r', target='t'))
+        sent_batch = remote.call_args_list[1].args[2]
+        self.assertEqual([a['action'] for a in sent_batch['actions']], ['group_create', 'create'])
+        remote.reset_mock()
+        remote.side_effect = [dict(token='tok'), dict(ok=True)]
+        with patch.object(sync, 'review', return_value=rev):
+            sync.outgoing(dict(ids=[10, 20], review='r', target='t'))
+        sent_full = remote.call_args_list[1].args[2]
+        self.assertEqual([a['action'] for a in sent_full['actions']], ['group_create', 'create', 'create', 'group_edit'])
 
 
 class OpponentTests(unittest.TestCase):

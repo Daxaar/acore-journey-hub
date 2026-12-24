@@ -19,7 +19,7 @@ DISPLAY = ('title', 'objective', 'icon', 'minutes', 'display_order', 'group_id')
 GROUP_FIELDS = ('category', 'title', 'subtitle', 'icon', 'series_mode', 'meta_definition_id', 'display_order')
 RULE = ('kind', 'target', 'points')
 LOCK = Lock()
-MAX_SYNC_BYTES = 20_000
+MAX_SYNC_BYTES = 65_536
 
 
 KEY_FILE = Path(__file__).with_name('chronicles-sync.key')
@@ -139,16 +139,19 @@ def group_plan(source, target):
                 validated(link_act)
                 post_actions.append(link_act)
         else:
-            changed = any(prev.get(k) != grp.get(k) for k in GROUP_FIELDS)
-            if changed:
+            non_meta_changed = any(prev.get(k) != grp.get(k) for k in GROUP_FIELDS if k != 'meta_definition_id')
+            meta_changed = int(prev.get('meta_definition_id') or 0) != meta_id
+            if non_meta_changed or (meta_changed and meta_ready):
                 act = dict(action='group_edit', group_id=gid, **base_payload)
                 validated(act)
                 pre_actions.append(act)
                 details.append(f"Updated series: {grp['title']}")
-                if not meta_ready:
-                    link_act = dict(action='group_edit', group_id=gid, **{**base_payload, 'meta_definition_id': meta_id})
-                    validated(link_act)
-                    post_actions.append(link_act)
+            if meta_changed and not meta_ready:
+                link_act = dict(action='group_edit', group_id=gid, **{**base_payload, 'meta_definition_id': meta_id})
+                validated(link_act)
+                post_actions.append(link_act)
+                if not non_meta_changed:
+                    details.append(f"Link series meta: {grp['title']}")
     src_ids = {g['id'] for g in src_groups}
     for gid, prev in sorted(tgt_groups.items()):
         if gid not in src_ids:
@@ -392,11 +395,18 @@ def outgoing(payload=None):
         ids = payload.get('ids')
         pre_groups = result.get('groupPreActions') or []
         post_groups = result.get('groupPostActions') or []
-        has_group_changes = bool(pre_groups or post_groups)
-        if (not isinstance(ids, list) or (not ids and not result['orders'] and not has_group_changes)
+        if (not isinstance(ids, list)
                 or any(type(id_) is not int for id_ in ids)
                 or len(set(ids)) != len(ids) or payload.get('review') != result['review']
                 or payload.get('target') != result['target'] or result['pending']):
+            raise ValueError('Refresh the list and select changes when A3 has no pending requests.')
+        selected_id_set = set(ids)
+        applicable_post_groups = [
+            act for act in post_groups
+            if not (act.get('action') == 'group_edit' and act.get('meta_definition_id')
+                    and act['meta_definition_id'] not in selected_id_set)
+        ]
+        if not ids and not result['orders'] and not pre_groups and not applicable_post_groups:
             raise ValueError('Refresh the list and select changes when A3 has no pending requests.')
         selected = [item for item in result['changes'] if item['id'] in ids]
         if len(selected) != len(ids) or any(item['error'] for item in selected):
@@ -407,7 +417,7 @@ def outgoing(payload=None):
             raise ValueError('Select new achievements in ID order so A3 assigns matching IDs.')
         actions = (pre_groups + result['orders']
                    + [action for item in selected for action in item['actions']]
-                   + post_groups)
+                   + applicable_post_groups)
         if len(actions) > 128:
             raise ValueError('Select fewer changes. A3 can queue 128 requests at a time.')
         batch = {'target': result['target'], 'actions': actions}
