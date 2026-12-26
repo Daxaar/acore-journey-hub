@@ -142,7 +142,17 @@ class RelationshipIndex:
             q=queue.popleft(); traversal.append(q)
             for other in sorted(self.adj[q]-seen):
                 seen.add(other); queue.append(other)
-        visible=set(traversal[:MAX_NODES])
+        if len(traversal)>MAX_NODES:
+            chain=self.discovery.for_quest(selected)
+            if chain:
+                members={i for layer in chain['layers'] for i in layer}|set(chain['unresolved'])
+                prioritised=[q for q in traversal if q in members][:MAX_NODES]
+                remaining=MAX_NODES-len(prioritised)
+                visible=set(prioritised)|set([q for q in traversal if q not in members][:remaining])
+            else:
+                visible=set(traversal[:MAX_NODES])
+        else:
+            visible=set(traversal)
         edges=[]
         for (a,b,kind), sources in self.edges.items():
             if a not in visible or b not in visible:continue

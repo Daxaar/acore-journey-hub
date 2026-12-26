@@ -64,8 +64,8 @@ class Catalogue:
         q = self.world.nodes[i]
         cid = self.index.membership.get(i)
         return dict(id=i, title=q['title'], chain_id=cid,
-                    minimum=q['min_level'] if q['min_level'] > 0 else None,
-                    recommended=q['level'] if q['level'] > 0 else None,
+                    minimum=q['min_level'] if q['min_level'] and q['min_level'] > 0 else None,
+                    recommended=q['level'] if q['level'] and q['level'] > 0 else None,
                     progress=self.player.state(i) if self.player else None,
                     length=self.index.chains[cid]['length'] if cid else 1,
                     seasonal=i in self.world.seasonal_ids)
@@ -106,7 +106,8 @@ class Catalogue:
             else:
                 item = self.quest(i)
                 edges = self.index.links_by_quest.get(i, ())
-            return dict(item=item, links=self.links(edges))
+            return dict(history_available=self.player.known if self.player else None,
+                        item=item, links=self.links(edges))
 
         matches = {}
         for i, q in self.world.nodes.items():
@@ -186,7 +187,7 @@ SELECT JSON_ARRAY('reward',r.quest,r.active) FROM acore_characters.characters c
         if not self.known:
             return 'unknown'
         status = self.active.get(i, 0)
-        if status in (1, 3):
+        if status in (1, 3, 5):
             return 'in_progress'
         if status:
             return 'unknown'
@@ -203,13 +204,25 @@ SELECT JSON_ARRAY('reward',r.quest,r.active) FROM acore_characters.characters c
         alternatives = set()
         ambiguous = chain['uncertain']
         for choices in chain['alternatives']:
-            # Repeatable and seasonal exclusions can reset. A single saved
-            # hand-in does not establish a permanent choice for those groups.
-            if any(i in self.world.seasonal_ids or self.world.nodes[i]['special'] & 1 for i in choices):
+            # Repeatable, daily, weekly, and seasonal exclusions can reset. A single
+            # saved hand-in does not establish a permanent choice for those groups.
+            if any(i in self.world.seasonal_ids or self.world.nodes[i]['special'] & 1
+                   or self.world.nodes[i]['flags'] & (4096 | 32768) for i in choices):
                 ambiguous = True
                 continue
             if completed.intersection(choices):
                 alternatives.update(i for i in choices if states[i] == 'not_started')
+        parents = self.world.discovery.parents
+        changed = True
+        while changed:
+            changed = False
+            for i in ids - alternatives:
+                if states[i] != 'not_started':
+                    continue
+                prereqs = parents.get(i)
+                if prereqs and prereqs <= alternatives:
+                    alternatives.add(i)
+                    changed = True
         required = ids - alternatives
         if not self.known or ambiguous or any(states[i]=='unknown' for i in required):
             state = 'unknown'

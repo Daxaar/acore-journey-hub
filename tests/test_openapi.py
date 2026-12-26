@@ -15,6 +15,7 @@ import dashboard
 import openapi_spec
 from mysql_access import DatabaseError
 from professions import SkillsProvider, catalogue_recipes
+from quest_chain import QuestChainProvider, FIELDS as QUEST_FIELDS
 from test_support import fixture_cache
 
 
@@ -165,8 +166,27 @@ class OpenApiAndHttpTests(unittest.TestCase):
         boss_params = {p['name'] for p in spec['paths']['/api/chronicles/instance-bosses']['get']['parameters']}
         self.assertEqual(boss_params, {'map_id', 'difficulty', 'wing_id'})
         for schema in ('ErrorResponse', 'ProfessionsCatalogResponse', 'RecipeCatalogueResponse', 'RecipeSummary',
-                       'InstanceCatalogueResponse', 'InstanceSummary', 'InstanceBossesResponse', 'InstanceBossSummary'):
+                       'InstanceCatalogueResponse', 'InstanceSummary', 'InstanceBossesResponse', 'InstanceBossSummary',
+                       'QuestEntry', 'QuestPath', 'QuestLink', 'QuestCatalogueResponse', 'QuestChainsResponse'):
             self.assertIn(schema, spec['components']['schemas'])
+
+        # Verify Quest discovery OpenAPI parameter descriptions, examples, and response schemas
+        expected_quest_params = {
+            'name', 'minimum_from', 'minimum_to', 'recommended_from', 'recommended_to',
+            'progress', 'q', 'id', 'class', 'page', 'sort', 'hide_seasonal',
+        }
+        for route in ('/api/quest-catalogue', '/api/quest-chains'):
+            qparams = spec['paths'][route]['get']['parameters']
+            self.assertEqual({p['name'] for p in qparams}, expected_quest_params)
+            for p in qparams:
+                self.assertTrue(p.get('description'), f'{route} param {p["name"]} missing description')
+                self.assertIn('example', p, f'{route} param {p["name"]} missing example')
+                self.assertNotIn('description', p['schema'], f'{route} param {p["name"]} has description inside schema')
+        for resp_schema in ('QuestCatalogueResponse', 'QuestChainsResponse'):
+            variants = spec['components']['schemas'][resp_schema]['oneOf']
+            self.assertEqual(len(variants), 2)
+            for variant in variants:
+                self.assertIn('history_available', variant['properties'])
 
         # Verify zero-CDN and CSP safety (no external URLs or inline scripts/styles)
         root = Path(__file__).resolve().parents[1]
@@ -309,6 +329,110 @@ class OpenApiAndHttpTests(unittest.TestCase):
                     server.shutdown()
                     server.server_close()
                     thread.join()
+
+    def test_http_quest_discovery_endpoints_and_errors(self):
+        def qrow(i, **values):
+            fields = dict.fromkeys(QUEST_FIELDS, 0)
+            fields.update(id=i, title=f'Quest {i}', level=18, min_level=14)
+            fields.update(values)
+            return ['quest', *fields.values()]
+
+        rows = [
+            qrow(65, title='The Defias Brotherhood'),
+            qrow(132, prev=65, title='The Defias Brotherhood II'),
+            qrow(200, title='Winter Veil Gift', sort=-22),
+        ]
+        fail_mode = {'catalogue': False, 'progress': False}
+
+        def reader(sql):
+            if 'quest_template' in sql:
+                if fail_mode['catalogue']:
+                    raise DatabaseError('Realm DB offline')
+                return rows
+            if fail_mode['progress']:
+                raise DatabaseError('Character DB offline')
+            # Aster (group member) completed 65; Galen (watched bot) has 65 failed active (status=5)
+            if '4173746572' in sql:
+                return [['character', 1], ['reward', 65, 1]]
+            if '47616c656e' in sql:
+                return [['character', 2], ['status', 65, 5]]
+            return []
+
+        quest_provider = QuestChainProvider(reader)
+        with patch('dashboard.QuestChainProvider', lambda: quest_provider):
+            cache = fixture_cache(reader=lambda names: [])
+            server = ThreadingHTTPServer(('127.0.0.1', 0), dashboard.handler(cache, 0))
+            server.RequestHandlerClass = dashboard.handler(cache, server.server_port)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            base = f'http://127.0.0.1:{server.server_port}'
+            try:
+                self.assertEqual(urlopen(base + '/quest-discovery.js').status, 200)
+
+                # 200 list and detail without character
+                cat = json.load(urlopen(base + '/api/quest-catalogue?hide_seasonal=1'))
+                self.assertEqual(cat['total'], 2)
+                self.assertIsNone(cat['history_available'])
+
+                chains = json.load(urlopen(base + '/api/quest-chains?q=Defias'))
+                self.assertEqual(chains['total'], 1)
+                self.assertEqual(chains['items'][0]['id'], 65)
+
+                # 200 for saved group member (Aster) and watched bot (Galen)
+                aster_detail = json.load(urlopen(base + '/api/quest-chains?id=65&name=Aster'))
+                self.assertTrue(aster_detail['history_available'])
+                self.assertEqual(aster_detail['item']['progress'], 'in_progress')
+                self.assertEqual(aster_detail['item']['completed'], 1)
+
+                galen_detail = json.load(urlopen(base + '/api/quest-catalogue?id=65&name=Galen'))
+                self.assertTrue(galen_detail['history_available'])
+                self.assertEqual(galen_detail['item']['progress'], 'in_progress')
+
+                # 200 with history_available=False on DB error during progress read (list + detail)
+                fail_mode['progress'] = True
+                unavailable_list = json.load(urlopen(base + '/api/quest-chains?name=Aster'))
+                self.assertFalse(unavailable_list['history_available'])
+                unavailable_detail = json.load(urlopen(base + '/api/quest-chains?id=65&name=Aster'))
+                self.assertFalse(unavailable_detail['history_available'])
+                self.assertEqual(unavailable_detail['item']['progress'], 'unknown')
+                fail_mode['progress'] = False
+
+                # 403 for character outside saved groups + watched bots
+                with self.assertRaises(HTTPError) as forbidden:
+                    urlopen(base + '/api/quest-catalogue?name=Stranger')
+                self.assertEqual(forbidden.exception.code, 403)
+
+                # 400 for invalid parameters
+                for bad in (
+                    '/api/quest-catalogue?unknown=1',
+                    '/api/quest-catalogue?progress=completed',
+                    '/api/quest-chains?minimum_from=20&minimum_to=10',
+                    '/api/quest-chains?sort=invalid',
+                ):
+                    with self.assertRaises(HTTPError) as ctx:
+                        urlopen(base + bad)
+                    self.assertEqual(ctx.exception.code, 400, bad)
+
+                # 404 for missing ID and seasonal-excluded ID
+                for missing in (
+                    '/api/quest-catalogue?id=9999',
+                    '/api/quest-chains?id=9999',
+                    '/api/quest-catalogue?id=200&hide_seasonal=1',
+                ):
+                    with self.assertRaises(HTTPError) as ctx:
+                        urlopen(base + missing)
+                    self.assertEqual(ctx.exception.code, 404, missing)
+
+                # 503 when realm catalogue fails to load
+                quest_provider.index = None
+                fail_mode['catalogue'] = True
+                with self.assertRaises(HTTPError) as unavailable:
+                    urlopen(base + '/api/quest-catalogue')
+                self.assertEqual(unavailable.exception.code, 503)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join()
 
 
 if __name__ == '__main__':

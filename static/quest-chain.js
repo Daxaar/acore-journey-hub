@@ -230,7 +230,7 @@
       const signal=controller.signal;
       const [response,members]=await Promise.all([
         fetch('/api/quest-chain?'+params,{cache:'no-store',signal}),
-        discovery?chainMembers(discovery.chainId,signal):null
+        discovery?(discovery.members && !force ? discovery.members : chainMembers(discovery.chainId,signal)):null
       ]);
       const result=await response.json();if(current!==serial||(!discovery&&state.selected!==id))return;if(!response.ok||!result.ok)throw Error(result.error||'Quest chain unavailable.');
       data=result.result;known=data.has_chain;selectedId=id;

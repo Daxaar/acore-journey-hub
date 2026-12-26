@@ -72,7 +72,7 @@ to exclude seasonal quests and mixed chains, including links into them.
 Add `name` for a saved group member or watched bot on this Hub. Other names
 return 403. Use `progress=all|not_started|in_progress|completed|incomplete`.
 Incomplete includes known unstarted and partial progress. Missing history
-returns unknown in All and `history_available=false` on pages. A ready quest
+returns unknown in All and `history_available=false` on both list and detail responses. A ready quest
 remains in progress until hand-in. The chain's completed count excludes untaken
 alternatives, which can coexist with a completed route. Character data is
 read fresh per request and never stored in the shared catalogue.

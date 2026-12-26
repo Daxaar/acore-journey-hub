@@ -106,8 +106,13 @@ class CatalogueTests(unittest.TestCase):
             self.assertEqual(self.fetch(name='Amber',progress=value)['total'],total)
         self.assertEqual(self.fetch(False,name='Amber',progress='completed')['total'],1)
         self.assertEqual(self.fetch(False,name='Amber',id=6)['item']['progress'],'unknown')
+        self.assertEqual(self.fetch(name='Amber',id=1)['history_available'], True)
+        self.assertIsNone(self.fetch(id=1)['history_available'])
         self.reader.side_effect = DatabaseError('not available')
-        self.assertIsNone(self.fetch(name='Amber',id=1)['item']['completed'])
+        detail = self.fetch(name='Amber',id=1)
+        self.assertIsNone(detail['item']['completed'])
+        self.assertFalse(detail['history_available'])
+        self.assertFalse(self.fetch(False, name='Amber', id=1)['history_available'])
         self.assertFalse(self.fetch(name='Amber')['history_available'])
         self.assertEqual(self.fetch(name='Amber',progress='incomplete')['total'],0)
 
@@ -142,3 +147,49 @@ class CatalogueTests(unittest.TestCase):
         detail = self.fetch(name='Amber', id=1)
         self.assertEqual(detail['item']['progress'], 'unknown')
         self.assertFalse(any(e['kind']=='suggested' for e in detail['links']))
+        for flag in (4096, 32768):
+            self.rows = [quest(1), quest(2, prev=1, exclusive=2, flags=flag),
+                         quest(3, prev=1, exclusive=2, flags=flag)]
+            self.provider = QuestChainProvider(self.reader)
+            self.assertEqual(self.fetch(name='Amber', id=1)['item']['progress'], 'unknown')
+
+    def test_choice_downstream_propagation_and_convergence(self):
+        self.rows = [quest(1), quest(2, prev=1, exclusive=2), quest(3, prev=1, exclusive=2),
+                     quest(20, prev=2), quest(30, prev=3), quest(300, prev=30)]
+        self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
+            ['character', 1], ['reward', 1, 1], ['reward', 2, 1], ['reward', 20, 1]]
+        item = self.fetch(name='Amber', id=1)['item']
+        self.assertEqual((item['progress'], item['completed'], item['length'], item['untaken']),
+                         ('completed', 3, 6, [3, 30, 300]))
+
+        # Convergence join after exclusive choice stays required until handed in.
+        self.rows = [quest(1), quest(2, prev=1, exclusive=2, next=4),
+                     quest(3, prev=1, exclusive=2, next=4), quest(4)]
+        self.provider = QuestChainProvider(self.reader)
+        self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
+            ['character', 1], ['reward', 1, 1], ['reward', 2, 1]]
+        partial = self.fetch(name='Amber', id=1)['item']
+        self.assertEqual((partial['progress'], partial['completed'], partial['untaken']),
+                         ('in_progress', 2, [3]))
+        self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
+            ['character', 1], ['reward', 1, 1], ['reward', 2, 1], ['reward', 4, 1]]
+        done = self.fetch(name='Amber', id=1)['item']
+        self.assertEqual((done['progress'], done['completed'], done['untaken']),
+                         ('completed', 3, [3]))
+
+    def test_failed_active_and_unknown_status_codes(self):
+        self.rows = [quest(1), quest(2, prev=1), quest(3), quest(4, prev=3)]
+        self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
+            ['character', 1], ['status', 1, 5], ['status', 3, 2]]
+        self.assertEqual(self.fetch(False, name='Amber', id=1)['item']['progress'], 'in_progress')
+        self.assertEqual(self.fetch(name='Amber', id=1)['item']['progress'], 'in_progress')
+        self.assertEqual([x['id'] for x in self.fetch(name='Amber', progress='in_progress')['items']], [1])
+        self.assertEqual([x['id'] for x in self.fetch(name='Amber', progress='incomplete')['items']], [1])
+        self.assertEqual(self.fetch(False, name='Amber', id=3)['item']['progress'], 'unknown')
+        self.assertEqual(self.fetch(name='Amber', id=3)['item']['progress'], 'unknown')
+
+    def test_defensive_none_levels(self):
+        self.rows[:] = [quest(1, min_level=None, level=None)]
+        item = self.fetch(False, id=1)['item']
+        self.assertIsNone(item['minimum'])
+        self.assertIsNone(item['recommended'])

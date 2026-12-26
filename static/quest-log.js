@@ -284,7 +284,8 @@ async function loadDetail() {
 }
 async function loadList(reset=false) {
   resetParty();state.chainSelection=false;
-  if(window.QuestDiscovery?.sync(reset))return;
+  const discovery=window.QuestDiscovery?.sync(reset);
+  if(discovery)return discovery;
   window.QuestChain?.refresh();
   if(state.mode!=='all'&&!state.name){
     ++state.listRequest;++state.detailRequest;state.listController?.abort();state.detailController?.abort();state.list=null;state.selected=null;

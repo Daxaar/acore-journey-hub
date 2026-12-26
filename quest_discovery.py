@@ -52,7 +52,7 @@ class ChainIndex:
         forward = defaultdict(set)
         backward = defaultdict(set)
         for a, targets in children.items():
-            if len(targets) > 1 and _common_group(nodes, targets) <= 0:
+            if len(targets) > 1 and not _common_group(nodes, targets):
                 continuation = nodes[a]['reward_next']
                 targets = {continuation} & targets
             for b in targets:
@@ -101,6 +101,8 @@ class ChainIndex:
                 starts=[_start(nodes[i]) for i in roots], unresolved=unresolved,
                 uncertain=bool(unresolved or members & uncertain),
                 alternatives=[], required_groups=[], links=[])
+
+        self.parents = {i: frozenset(backward[i]) for i in self.membership}
 
         for group, ids in sorted(catalogue.groups.items()):
             by_chain = defaultdict(list)

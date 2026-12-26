@@ -83,16 +83,22 @@ window.QuestDiscovery = (() => {
     if(item.uncertain) content.append(node('p','Some prerequisites or their order could not be established.'));
     const list=node('ol',null,'story-steps');
     const layers=item.layers || [[item]];
+    const hasBranching=Boolean(item.starts?.length>1 || layers.some(l=>l.length>1));
     for(const layer of layers) {
+      const wholeChoice=layer.length>1 && (item.alternatives||[]).some(group=>layer.every(q=>group.includes(q.id)));
       if(layer.length>1) {
-        const choice=item.alternatives.some(group=>layer.every(q=>group.includes(q.id)));
-        list.append(node('li',choice?'Choose one':'Parallel steps','story-group'));
+        list.append(node('li',wholeChoice?'Choose one':'Parallel steps','story-group'));
       }
       for(const q of layer) {
         const row=step(q,item);
-        if(item.starts?.length>1 || layer.length>1) {
-          const parents=links.filter(e=>e.kind==='required' && e.target===q.id && e.source_chain===item.id);
-          if(parents.length) row.append(node('small','After '+parents.map(e=>'#'+e.source).join(', ')));
+        const choiceGroup=!wholeChoice && (item.alternatives||[]).find(group=>group.includes(q.id));
+        if(choiceGroup) {
+          const peers=choiceGroup.filter(id=>id!==q.id).map(id=>'#'+id).join(', ');
+          row.append(node('small',peers?'Exclusive choice (or '+peers+')':'Exclusive choice'));
+        }
+        if(hasBranching) {
+          const parentIds=[...new Set(links.filter(e=>e.kind==='required' && e.target===q.id && e.source_chain===item.id).map(e=>e.source))];
+          if(parentIds.length) row.append(node('small','After '+parentIds.map(id=>'#'+id).join(', ')));
         }
         list.append(row);
       }
@@ -113,9 +119,10 @@ window.QuestDiscovery = (() => {
         related.append(node('p',text));
       } else {
         const direction=['group','exclusive','condition'].includes(e.kind)?'Related':outgoing?'Following':'Preceding';
-        const label=direction+(other?' chain':' quest');
-        const link=button(label+' · '+text,()=>open(other||id,Boolean(other)));
-        related.append(other?actions(id,other,link):link);
+        const sameChain=!item.layers && other!=null && other===item.chain_id;
+        const label=direction+(sameChain?' step in this chain':other?' chain':' quest');
+        const link=button(label+' · '+text,()=>open(sameChain?id:(other||id),!sameChain && Boolean(other)));
+        related.append(other && !sameChain?actions(id,other,link):link);
       }
     }
     if(related.childElementCount) content.append(node('h4','Connections'),related);
@@ -141,6 +148,7 @@ window.QuestDiscovery = (() => {
     $('quest-count').textContent='—';
     $('quest-owner').textContent=character.value||'World catalogue';
     $('quest-view-label').textContent=chains?'Quest chains':'Quest progress';
+    $('quest-refresh').disabled=true;
     const timeout=setTimeout(()=>current.abort(),20000);
     try {
       const response=await fetch((chains?'/api/quest-chains?':'/api/quest-catalogue?')+params,
@@ -159,14 +167,17 @@ window.QuestDiscovery = (() => {
         $('discovery-pages').hidden=data.total<=data.page_size;
         $('discovery-prev').disabled=page===0;
         $('discovery-next').disabled=(page+1)*data.page_size>=data.total;
-        $('discovery-page').textContent='Page '+(page+1)+' of '+Math.ceil(data.total/data.page_size);
+        $('discovery-page').textContent='Page '+(page+1)+' of '+Math.max(1,Math.ceil(data.total/data.page_size));
       }
       $('quest-refreshed').textContent='Last successful refresh · '+new Date().toLocaleTimeString();
       content.scrollTop=top;
       if(focus) content.focus({preventScroll:true});
     } catch(e) {
       if(controller===current) status.textContent=e.name==='AbortError'?'Request timed out. Try Refresh Now.':e.message;
-    } finally {clearTimeout(timeout);}
+    } finally {
+      clearTimeout(timeout);
+      if(controller===current) $('quest-refresh').disabled=groupBusy;
+    }
   }
   function sync(reset) {
     window.QuestChain?.dismissGraph();
@@ -184,7 +195,6 @@ window.QuestDiscovery = (() => {
     ++state.listRequest;++state.detailRequest;
     state.listController?.abort();state.detailController?.abort();
     state.selected=null;state.list=null;clearDetail();error('');updateControls();saveURL();
-    $('quest-refresh').disabled=groupBusy;
     $('quest-context').textContent='Search any step to find its chain. Open quest titles in a new tab to read the journal.';
     const names=new Set([...(groupConfig?.groups||[]).flatMap(g=>g.members),...watchedNames]);
     const chosen=character.value;
@@ -194,10 +204,9 @@ window.QuestDiscovery = (() => {
     progress.disabled=!character.value;
     if(progress.disabled)progress.value='all';
     const key=JSON.stringify([state.search,state.classId,view.value]);
-    if(reset || key!==previousSearch){page=0;detail=null;}
+    if(reset || key!==previousSearch){page=0;resultsTop=0;detail=null;}
     previousSearch=key;
-    load();
-    return true;
+    return load();
   }
   view.onchange=()=>{
     loadList(true);
@@ -206,14 +215,14 @@ window.QuestDiscovery = (() => {
   character.onchange=()=>{
     progress.disabled=!character.value;
     if(progress.disabled)progress.value='all';
-    page=0;load();
+    page=0;resultsTop=0;load();
   };
   $('clear-levels').onclick=()=>{
     for(const input of bounds) input.value='';
-    page=0;detail=null;load();
+    page=0;resultsTop=0;detail=null;load();
   };
   for(const input of bounds) input.onkeydown=e=>{if(e.key==='Enter') input.blur();};
-  for(const control of [progress,sort,showSeasonal,...bounds]) control.onchange=()=>{page=0;detail=null;load();};
+  for(const control of [progress,sort,showSeasonal,...bounds]) control.onchange=()=>{page=0;resultsTop=0;detail=null;load();};
   $('discovery-prev').onclick=()=>{page--;load(true);};
   $('discovery-next').onclick=()=>{page++;load(true);};
   return {sync};

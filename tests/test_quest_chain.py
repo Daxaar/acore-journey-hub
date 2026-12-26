@@ -139,3 +139,28 @@ class DiscoveryTests(unittest.TestCase):
         index = provider.catalogue().discovery
         self.assertIs(index, provider.catalogue().discovery)
         self.assertEqual(index.for_quest(1)['length'], MAX_NODES+4)
+
+    def test_and_required_fork_keeps_predecessor(self):
+        base = [q(10), q(11, prev=10, exclusive=-11), q(12, prev=10, exclusive=-11), q(13, prev=11)]
+        for rows in (base, [q(10, reward_next=11), *base[1:]]):
+            index = RelationshipIndex(rows).discovery
+            chain = index.for_quest(10)
+            self.assertIsNotNone(chain)
+            self.assertEqual(chain['id'], 10)
+            self.assertEqual(chain['layers'], [[10], [11, 12], [13]])
+            self.assertEqual(chain['required_groups'], [[11, 12]])
+            self.assertEqual([s['id'] for s in chain['starts']], [10])
+            self.assertFalse(chain['uncertain'])
+            self.assertEqual(index.parents[11], frozenset({10}))
+            self.assertEqual(index.parents[12], frozenset({10}))
+            self.assertEqual(index.parents[13], frozenset({11, 12}))
+
+    def test_truncated_component_prioritises_chain_members(self):
+        # Hub quest 1 unlocks 205 low-ID standalone quests plus a 5-step high-ID chain.
+        rows = [q(1)] + [q(i, prev=1) for i in range(2, MAX_NODES + 7)]
+        rows += [q(500, prev=1), q(501, prev=500), q(502, prev=501), q(503, prev=502), q(504, prev=503)]
+        graph = RelationshipIndex(rows).component(500)
+        self.assertTrue(graph['truncated'])
+        self.assertEqual(len(graph['nodes']), MAX_NODES)
+        visible_ids = {n['id'] for n in graph['nodes']}
+        self.assertTrue({500, 501, 502, 503, 504} <= visible_ids)

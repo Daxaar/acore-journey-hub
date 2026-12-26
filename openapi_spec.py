@@ -664,23 +664,39 @@ def build_spec(server_url=None, version=None):
 
 
 def _quest_paths():
-    from quest_catalogue import PATHS, SORTS, FILTERS, LEVEL_PARAMS
-    params = {
-        'name': dict(type='string', pattern='^[A-Za-z]{2,12}$', description='Group member or watched bot'),
-        **{key: dict(type='integer', minimum=1, maximum=255) for key in sorted(LEVEL_PARAMS)},
-        'progress': dict(type='string', enum=list(FILTERS), default='all'),
-        'q': dict(type='string', maxLength=100, description='Title fragment or exact quest ID'),
-        'id': dict(type='integer', minimum=1, description='Fetch full detail by resource ID'),
-        'class': dict(type='integer', enum=[0,1,2,3,4,5,6,7,8,9,11]),
-        'page': dict(type='integer', minimum=0, maximum=10000, default=0),
-        'sort': dict(type='string', enum=list(SORTS), default='title'),
-        'hide_seasonal': dict(type='string', enum=['0','1'], default='0'),
-    }
+    from quest_catalogue import PATHS, SORTS, FILTERS
+    params = [
+        ('name', 'Saved group member or watched playerbot name for character progress.', 'Amber',
+         dict(type='string', pattern='^[A-Za-z]{2,12}$')),
+        ('minimum_from', 'Inclusive lower bound on minimum required level (1-255).', 10,
+         dict(type='integer', minimum=1, maximum=255)),
+        ('minimum_to', 'Inclusive upper bound on minimum required level (1-255).', 20,
+         dict(type='integer', minimum=1, maximum=255)),
+        ('recommended_from', 'Inclusive lower bound on recommended quest level (1-255).', 12,
+         dict(type='integer', minimum=1, maximum=255)),
+        ('recommended_to', 'Inclusive upper bound on recommended quest level (1-255).', 25,
+         dict(type='integer', minimum=1, maximum=255)),
+        ('progress', 'Filter results by character progress state (requires name).', 'incomplete',
+         dict(type='string', enum=list(FILTERS), default='all')),
+        ('q', 'Case-insensitive title fragment or exact quest ID.', 'Defias',
+         dict(type='string', maxLength=100)),
+        ('id', 'Fetch full detail by quest ID (catalogue) or chain ID (chains).', 65,
+         dict(type='integer', minimum=1)),
+        ('class', 'Restrict to quests exclusive to one WotLK class ID (0 for all).', 1,
+         dict(type='integer', enum=[0,1,2,3,4,5,6,7,8,9,11])),
+        ('page', 'Zero-based page index (30 entries per page).', 0,
+         dict(type='integer', minimum=0, maximum=10000, default=0)),
+        ('sort', 'Result ordering before pagination.', 'minimum',
+         dict(type='string', enum=list(SORTS), default='title')),
+        ('hide_seasonal', 'Set to 1 to exclude seasonal quests, mixed chains, and links into them.', '1',
+         dict(type='string', enum=['0','1'], default='0')),
+    ]
     return {path: {'get': {
         'tags': ['Quests'], 'operationId': 'get'+resource,
         'summary': 'Browse '+label+' or fetch one by ID',
         'description': 'Search any step. Titles starting with <DEPRECATED> or <NYI>, or containing <UNUSED> or <TXT>, are excluded. Inclusive level bounds apply to the quest or to one matching chain start. Unknown levels fail an active bound. Sorting by minimum orders quests or their lowest matching chain start by ascending minimum level, unknown last, then title and ID. Detail ignores list filters except seasonal exclusions.',
-        'parameters': [dict(name=k, schema=v, **{'in':'query'}) for k,v in params.items()],
+        'parameters': [dict(name=k, description=desc, example=ex, schema=schema, **{'in':'query'})
+                       for k,desc,ex,schema in params],
         'responses': {str(code): dict(description=description, content={'application/json': {
             'schema': {'$ref': '#/components/schemas/'+(resource+'Response' if code==200 else 'ErrorResponse')}
         }}) for code,description in [(200,'Page or detail'), (400,'Invalid query'),
@@ -712,6 +728,6 @@ def _quest_schemas():
     }
     for name,entry in [('QuestCatalogue',quest), ('QuestChains',ref('QuestPath'))]:
         page = obj(history_available=dict(type='boolean', nullable=True), items=array(entry), page=number, page_size=number, total=number)
-        detail = obj(item=entry, links=array(ref('QuestLink')))
+        detail = obj(history_available=dict(type='boolean', nullable=True), item=entry, links=array(ref('QuestLink')))
         schemas[name+'Response'] = {'oneOf':[dict(page, required=['items']),dict(detail, required=['item'])]}
     return schemas
