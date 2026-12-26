@@ -1,7 +1,7 @@
 'use strict';
 window.QuestDiscovery = (() => {
   const view = $('discovery-view'), character = $('discovery-character');
-  const progress = $('discovery-progress'), sort = $('discovery-sort'), hide = $('discovery-hide');
+  const progress = $('discovery-progress'), sort = $('discovery-sort'), showSeasonal = $('discovery-show-seasonal');
   const panel = $('discovery'), content = $('discovery-content'), status = $('discovery-status');
   const bounds = [...$('level-ranges').querySelectorAll('input')];
   const labels = {completed:'✓ Completed', in_progress:'◐ In progress', not_started:'○ Not started',
@@ -126,7 +126,7 @@ window.QuestDiscovery = (() => {
     controller?.abort();
     const current=controller=new AbortController();
     const chains=detail?detail.chains:view.value==='chains';
-    const params=new URLSearchParams({hide_seasonal:hide.checked?'1':'0'});
+    const params=new URLSearchParams({hide_seasonal:showSeasonal.checked?'0':'1'});
     if(character.value) params.set('name',character.value);
     if(detail) params.set('id',detail.id);
     else {
@@ -213,7 +213,7 @@ window.QuestDiscovery = (() => {
     page=0;detail=null;load();
   };
   for(const input of bounds) input.onkeydown=e=>{if(e.key==='Enter') input.blur();};
-  for(const control of [progress,sort,hide,...bounds]) control.onchange=()=>{page=0;detail=null;load();};
+  for(const control of [progress,sort,showSeasonal,...bounds]) control.onchange=()=>{page=0;detail=null;load();};
   $('discovery-prev').onclick=()=>{page--;load(true);};
   $('discovery-next').onclick=()=>{page++;load(true);};
   return {sync};
