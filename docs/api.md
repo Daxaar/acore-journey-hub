@@ -53,3 +53,18 @@ curl -sS 'http://127.0.0.1:8765/api/chronicles/instance-bosses?map_id=36&difficu
 2. Keep server-side caching inside the owning provider (e.g., `SkillsProvider`) and return flat, self-describing JSON objects.
 3. Document the path, parameters, examples, status codes, and response schemas in `openapi_spec.py`.
 4. Add unit tests covering happy paths, error cases, and OpenAPI schema parity (see `tests/test_openapi.py`).
+
+## Quest discovery
+
+Use `GET /api/quest-catalogue?q=Defias` for individual quests or
+`GET /api/quest-chains?q=155&sort=longest` for chains containing a match.
+Search checks titles and exact quest IDs. The optional class filter uses the
+same class-specific mask as the Quest Log. Pages start at zero and contain
+up to 30 results. A chain ID is the lowest member ID in this realm snapshot.
+
+Pass `id` instead of list filters for detail, e.g. `/api/quest-chains?id=65`.
+Each layer contains parallel steps. Unresolved cycles are listed separately.
+Null starting levels are unavailable or scaling. Follow the source and target
+IDs of each link. Suggested links, conditions and breadcrumbs carry evidence
+but do not establish a required hand-in. Pass `hide_seasonal=1` on every request
+to exclude seasonal quests and mixed chains, including links into them.

@@ -32,6 +32,13 @@ ORDER BY q.ID LIMIT 30001;
 SELECT JSON_ARRAY('condition',SourceEntry,ElseGroup,ConditionTypeOrReference,ConditionTarget,
  ConditionValue1,ConditionValue2,ConditionValue3,NegativeCondition,IF(ScriptName='',0,1))
 FROM acore_world.conditions WHERE SourceTypeOrReferenceId=19 AND SourceGroup=0 ORDER BY SourceEntry,ElseGroup LIMIT 30001;
+SELECT JSON_ARRAY('seasonal', questId) FROM (
+ SELECT questId FROM acore_world.game_event_seasonal_questrelation
+ UNION SELECT quest FROM acore_world.game_event_creature_quest JOIN acore_world.game_event USING(eventEntry)
+ WHERE holiday>0 OR description='New Year''s Eve'
+ UNION SELECT quest FROM acore_world.game_event_gameobject_quest JOIN acore_world.game_event USING(eventEntry)
+ WHERE holiday>0 OR description='New Year''s Eve'
+) AS holiday_quests LIMIT 30001;
 SELECT JSON_ARRAY('disabled',entry) FROM acore_world.disables WHERE sourceType=1 LIMIT 30001;
 """
 
@@ -62,6 +69,7 @@ class RelationshipIndex:
         self.nodes={}
         self.conditions=defaultdict(list)
         self.disabled=set()
+        self.seasonal_ids=set()
         self.prev=defaultdict(list)
         self.reward_prev=defaultdict(set)
         self.breadcrumb_prev=defaultdict(set)
@@ -76,6 +84,10 @@ class RelationshipIndex:
                 q['title']=q['title'] or 'Quest #'+str(q['id'])
                 self.nodes[q['id']]=q
                 if q['exclusive']: self.groups[q['exclusive']].append(q['id'])
+                if q['sort'] in SEASONAL_SORTS:
+                    self.seasonal_ids.add(q['id'])
+            elif row[0]=='seasonal':
+                self.seasonal_ids.add(row[1])
             elif row[0]=='condition': self.conditions[row[1]].append(tuple(row[2:]))
             elif row[0]=='disabled': self.disabled.add(row[1])
         if not self.nodes or any(n>MAX_CATALOGUE for n in counts.values()):

@@ -64,6 +64,7 @@ from item_tooltips import ItemTooltipProvider
 from training import TrainingProvider
 from quest_log import QuestLogProvider
 from quest_chain import QuestChainProvider
+import quest_catalogue
 from realm_capabilities import RealmCapabilities
 from journal import JournalStore, JournalConflict, MAX_REQUEST
 from observed_changes import ObservedChanges
@@ -729,6 +730,17 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                     self.json_response(200, models.get(appearance,equipment,parameters.get('weapon_mode',['melee'])[0]))
                 except ValueError:
                     self.json_response(400, {'available': False, 'pending': False})
+            elif path in quest_catalogue.PATHS:
+                try:
+                    params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+                    result = quest_catalogue.Catalogue(quest_chain, path, params).get()
+                    self.json_response(200, result)
+                except ValueError as exc:
+                    self.json_response(400, {'error': str(exc)})
+                except LookupError as exc:
+                    self.json_response(404, {'error': str(exc)})
+                except DatabaseError as exc:
+                    self.json_response(503, {'error': str(exc)})
             elif path == '/api/quest-chain':
                 try:
                     params=parse_qs(urlsplit(self.path).query,keep_blank_values=True)

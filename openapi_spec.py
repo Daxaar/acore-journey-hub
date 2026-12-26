@@ -39,11 +39,13 @@ def build_spec(server_url=None, version=None):
         },
         'servers': servers,
         'tags': [
+            {'name': 'Quests', 'description': 'Realm quest and story discovery.'},
             {'name': 'System', 'description': 'Server identity, feature capabilities, and API metadata.'},
             {'name': 'Professions', 'description': 'Character-independent profession and recipe catalogue resources.'},
             {'name': 'Chronicles', 'description': 'Azeroth Chronicles dungeon, raid, and boss catalogue resources.'},
         ],
         'paths': {
+            **_quest_paths(),
             '/api/openapi.json': {
                 'get': {
                     'tags': ['System'],
@@ -408,6 +410,7 @@ def build_spec(server_url=None, version=None):
         },
         'components': {
             'schemas': {
+                **_quest_schemas(),
                 'ErrorResponse': {
                     'type': 'object',
                     'required': ['error'],
@@ -658,3 +661,53 @@ def build_spec(server_url=None, version=None):
             },
         },
     }
+
+
+def _quest_paths():
+    from quest_catalogue import PATHS, SORTS
+    params = {
+        'q': dict(type='string', maxLength=100, description='Title fragment or exact quest ID'),
+        'id': dict(type='integer', minimum=1, description='Fetch full detail by resource ID'),
+        'class': dict(type='integer', enum=[0,1,2,3,4,5,6,7,8,9,11]),
+        'page': dict(type='integer', minimum=0, maximum=10000, default=0),
+        'sort': dict(type='string', enum=list(SORTS), default='title'),
+        'hide_seasonal': dict(type='string', enum=['0','1'], default='0'),
+    }
+    return {path: {'get': {
+        'tags': ['Quests'], 'operationId': 'get'+resource,
+        'summary': 'Browse '+label+' or fetch one by ID',
+        'description': 'Search any step. Detail ignores list filters except seasonal exclusions.',
+        'parameters': [dict(name=k, schema=v, **{'in':'query'}) for k,v in params.items()],
+        'responses': {str(code): dict(description=description, content={'application/json': {
+            'schema': {'$ref': '#/components/schemas/'+(resource+'Response' if code==200 else 'ErrorResponse')}
+        }}) for code,description in [(200,'Page or detail'), (400,'Invalid query'),
+                                    (404,'Missing or excluded entry'), (503,'Realm unavailable')]}
+    }} for path,resource,label in zip(PATHS, ('QuestCatalogue','QuestChains'), ('quests','chains'))}
+
+
+def _quest_schemas():
+    def obj(**fields):
+        return dict(type='object', properties=fields)
+    def array(schema):
+        return dict(type='array', items=schema)
+    def ref(name):
+        return {'$ref': '#/components/schemas/'+name}
+    number = dict(type='integer')
+    optional = dict(type='integer', nullable=True)
+    string = dict(type='string')
+    base = dict(id=number, title=string, length=number)
+    quest = ref('QuestEntry')
+    schemas = {
+        'QuestEntry': obj(**base, seasonal=dict(type='boolean'), chain_id=optional),
+        'QuestPath': obj(**base, starts=array(obj(id=number, minimum=optional, recommended=optional)),
+                         uncertain=dict(type='boolean'), match=quest, layers=array(array(quest)),
+                         unresolved=array(quest), alternatives=array(array(number)),
+                         required_groups=array(array(number))),
+        'QuestLink': obj(source=number, target=number, source_title=string, target_title=string,
+                         source_chain=optional, target_chain=optional, kind=string, evidence=array(string)),
+    }
+    for name,entry in [('QuestCatalogue',quest), ('QuestChains',ref('QuestPath'))]:
+        page = obj(items=array(entry), page=number, page_size=number, total=number)
+        detail = obj(item=entry, links=array(ref('QuestLink')))
+        schemas[name+'Response'] = {'oneOf':[dict(page, required=['items']),dict(detail, required=['item'])]}
+    return schemas
