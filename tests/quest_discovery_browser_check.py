@@ -16,9 +16,21 @@ def check(base, members):
         page.on('pageerror', lambda exc: errors.append(str(exc)))
         page.goto(base+'/quest-log?mode=all')
         page.wait_for_selector('#quest-list .quest-entry')
+        def check_graph(trigger, quest):
+            trigger.press('Enter')
+            page.wait_for_selector('#quest-chain-panel.chain-floating .chain-node[aria-pressed=true][data-quest-id="'+str(quest)+'"]')
+            assert len(page.context.pages) == 1
+            character = page.input_value('#discovery-character')
+            if character:
+                assert page.input_value('#chain-character') == character
+                assert page.input_value('#chain-roster') == 'character'
+            page.click('#chain-close')
+            assert trigger.evaluate('el => document.activeElement === el')
+
         page.select_option('#discovery-view', 'chains')
         page.fill('#quest-search', '155')
         page.press('#quest-search', 'Enter')
+        check_graph(page.locator('.story-row [aria-haspopup=dialog]').first, 155)
         page.locator('.story-title').first.press('Enter')
         page.wait_for_selector('.story-step')
         assert page.locator('.story-step').count() == 7
@@ -28,9 +40,13 @@ def check(base, members):
             page.wait_for_selector('.story-step .story-mark')
             assert page.input_value('#quest-search') == '155'
             assert page.locator('.story-step').count() == 7
+        check_graph(page.locator('#discovery-content > .story-actions button').first, 65)
         page.get_by_text('← Back to results').click()
-        page.click('#quest-search-clear')
         page.select_option('#discovery-view', 'quests')
+        check_graph(page.locator('.story-row [aria-haspopup=dialog]').first, 155)
+        page.locator('.story-title').first.click()
+        check_graph(page.locator('#discovery-content > .story-actions [aria-haspopup=dialog]').first, 155)
+        page.click('#quest-search-clear')
         page.select_option('#discovery-progress', 'completed')
         for name,_ in members[::-1]:
             page.select_option('#discovery-character', name)
@@ -44,6 +60,7 @@ def check(base, members):
         page.locator('.story-title').first.click()
         page.locator('.story-links button').filter(has_text='#783 →').filter(has_text='#18').first.click()
         page.get_by_text('Chain #6',exact=True).wait_for()
+        check_graph(page.locator('.story-links [aria-label="Visualise chain for quest #783"]').first, 783)
         assert page.is_checked('#discovery-hide')
         assert page.input_value('#discovery-character')==members[0][0]
         page.locator('.story-links button').filter(has_text='#783 →').filter(has_text='#18').first.click()
@@ -65,6 +82,12 @@ def check(base, members):
         page.select_option('#discovery-view','')
         page.wait_for_selector('#quest-list .quest-entry')
         page.locator('#quest-detail .quest-party-button').first.wait_for()
+        page.fill('#quest-search', '65')
+        page.press('#quest-search', 'Enter')
+        page.click('.quest-entry[data-quest-id="65"]')
+        page.click('#quest-chain-button')
+        page.wait_for_selector('#quest-chain-panel .chain-node')
+        page.click('#chain-close')
         page.click('#mode-completed')
         page.wait_for_selector('#quest-character')
         page.click('#mode-active')

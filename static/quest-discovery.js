@@ -38,12 +38,22 @@ window.QuestDiscovery = (() => {
     detail = {id,chains};
     load(true);
   }
+  function actions(id, listButton) {
+    const group=node('div',null,'story-actions');
+    if(listButton) group.append(listButton);
+    const graph=button('Visualise chain',()=>QuestChain.showGraph(id,character.value,graph));
+    graph.setAttribute('aria-haspopup','dialog');
+    graph.setAttribute('aria-label','Visualise chain for quest #'+id);
+    group.append(graph);
+    return group;
+  }
   function entry(item) {
     const row = node('div',null,'story-row');
     const title = button(item.title,()=>open(item.id, Boolean(item.starts)));
     title.classList.add('story-title');
     row.append(title,summary(item));
-    if(item.chain_id) row.append(button('Open chain',()=>open(item.chain_id)));
+    if(item.chain_id) row.append(actions(item.id,button('Open chain',()=>open(item.chain_id))));
+    else if(item.starts) row.append(actions(item.match?.id ?? item.starts[0]?.id ?? item.id));
     if(item.match && item.match.title!==item.title)
       row.append(node('small','Matching step · '+item.match.title+' #'+item.match.id));
     return row;
@@ -62,7 +72,8 @@ window.QuestDiscovery = (() => {
   }
   function renderDetail({item,links}) {
     content.append(node('h3',item.title),summary(item));
-    if(item.chain_id) content.append(button('Open full chain',()=>open(item.chain_id)));
+    if(item.chain_id) content.append(actions(item.id,button('Open full chain',()=>open(item.chain_id))));
+    else if(item.layers) content.append(actions(item.starts[0]?.id ?? item.id));
     if(item.uncertain) content.append(node('p','Some prerequisites or their order could not be established.'));
     const list=node('ol',null,'story-steps');
     const layers=item.layers || [[item]];
@@ -97,13 +108,15 @@ window.QuestDiscovery = (() => {
       } else {
         const direction=['group','exclusive','condition'].includes(e.kind)?'Related':outgoing?'Following':'Preceding';
         const label=direction+(other?' chain':' quest');
-        related.append(button(label+' · '+text,()=>open(other||id,Boolean(other))));
+        const link=button(label+' · '+text,()=>open(other||id,Boolean(other)));
+        related.append(other?actions(id,link):link);
       }
     }
     if(related.childElementCount) content.append(node('h4','Connections'),related);
   }
   function back() {detail=null;load(true);}
   async function load(focus=false) {
+    window.QuestChain?.dismissGraph();
     controller?.abort();
     const current=controller=new AbortController();
     const chains=detail?detail.chains:view.value==='chains';
@@ -148,6 +161,7 @@ window.QuestDiscovery = (() => {
     } finally {clearTimeout(timeout);}
   }
   function sync(reset) {
+    window.QuestChain?.dismissGraph();
     controller?.abort();controller=null;
     const all=state.mode==='all', active=all && Boolean(view.value);
     $('discovery-controls').hidden=!all;

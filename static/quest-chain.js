@@ -71,7 +71,12 @@
     const maxRank=Math.max(0,...ranks),maxLane=Math.max(1,...lanes.values());
     return {positions,width:40+maxRank*(nodeW+gapX)+nodeW,height:40+maxLane*(nodeH+gapY)-gapY,cycles:groups.filter(g=>g.length>1).length};
   }
-  function choose(n){selectedId=n.id;highlight();selectQuest(n.id,true);if(data.truncated)request(n.id,true);}
+  function choose(n){
+    selectedId=n.id;
+    highlight();
+    if(!discovery)selectQuest(n.id,true);
+    if(data.truncated)request(n.id,true);
+  }
   function render(resetView=true){
     graph.replaceChildren();$('chain-accessible').replaceChildren();
     if(!data)return;
@@ -135,7 +140,43 @@
     if(remember){try{localStorage.setItem(layoutKey,floating?'popup':'docked');}catch{}}
     if(preserve&&open&&oldWidth&&oldHeight){x+=(board.clientWidth-oldWidth)/2;y+=(board.clientHeight-oldHeight)/2;transform();}
   }
+  let discovery=null;
+  function dismissGraph(){
+    if(!discovery)return;
+    const previous=discovery;
+    discovery=null;
+    resetGraph();
+    hideParty();
+    roster.value=previous.roster;
+    name.value=previous.name;
+    name.hidden=apply.hidden=roster.value!=='character';
+    layoutButton.hidden=false;
+    setLayout(previous.floating,false,false);
+  }
+  function showGraph(id,character,trigger){
+    dismissGraph();
+    discovery={trigger,floating,roster:roster.value,name:name.value};
+    roster.value=character?'character':watchView?'watch':'group';
+    name.value=character;
+    name.hidden=apply.hidden=!character;
+    selectedId=id;
+    data=null;
+    open=true;
+    panel.hidden=false;
+    layoutButton.hidden=true;
+    warning.textContent='';
+    render();
+    setLayout(true,false,false);
+    $('chain-close').focus({preventScroll:true});
+    request(id);
+  }
   function closePanel(){
+    if(discovery){
+      const {trigger}=discovery;
+      dismissGraph();
+      trigger.focus({preventScroll:true});
+      return;
+    }
     open=false;panel.hidden=true;hideParty();const button=$('quest-chain-button');button?.setAttribute('aria-expanded','false');button?.focus({preventScroll:true});
   }
   toolbar.addEventListener('pointerdown',e=>{
@@ -158,18 +199,21 @@
     if(roster.value==='character'){const char=name.value.trim();if(!/^[A-Za-z]{2,12}$/.test(char)){warning.textContent='Enter a valid character name.';return;}params.set('name',char);}
     if(force)params.set('refresh','1');
     summary.textContent='Loading quest relationships…';
-    try{const response=await fetch('/api/quest-chain?'+params,{cache:'no-store',signal:controller.signal});const result=await response.json();if(current!==serial||state.selected!==id)return;if(!response.ok||!result.ok)throw Error(result.error||'Quest chain unavailable.');
-      data=result.result;known=data.has_chain;selectedId=state.selected||id;toggleButton();if(open){panel.hidden=false;setLayout(floating,false,false);render(resetView);}else describeSelection();
-    }catch(e){if(current!==serial||e.name==='AbortError')return;known=false;summary.textContent='Quest chain unavailable';warning.textContent=e.message;toggleButton();let b=$('quest-chain-button');if(b){b.hidden=false;b.textContent='Quest Chain unavailable';b.onclick=()=>{b.textContent='Quest Chain';request(id,true,true);};}}
+    try{const response=await fetch('/api/quest-chain?'+params,{cache:'no-store',signal:controller.signal});const result=await response.json();if(current!==serial||(!discovery&&state.selected!==id))return;if(!response.ok||!result.ok)throw Error(result.error||'Quest chain unavailable.');
+      data=result.result;known=data.has_chain;selectedId=id;
+      if(discovery){render(resetView);return;}
+      toggleButton();if(open){panel.hidden=false;setLayout(floating,false,false);render(resetView);}else describeSelection();
+    }catch(e){if(current!==serial||e.name==='AbortError')return;known=false;summary.textContent='Quest chain unavailable';warning.textContent=e.message;if(discovery){data=null;render();return;}toggleButton();let b=$('quest-chain-button');if(b){b.hidden=false;b.textContent='Quest Chain unavailable';b.onclick=()=>{b.textContent='Quest Chain';request(id,true,true);};}}
   }
   function selected(id){
     selectedId=id;if(data?.nodes.some(n=>n.id===id)&&contextKey===rosterKey()&&!data.truncated){known=data.has_chain;toggleButton();highlight();describeSelection();return;}
     if(!preferred.has('roster')){roster.value=watchView?'watch':state.mode!=='all'&&state.name?'character':'group';name.value=state.name||'';name.hidden=apply.hidden=roster.value!=='character';}
     request(id);
   }
-  function clear(){++serial;controller?.abort();data=null;known=false;panel.hidden=true;open=false;}
+  function clear(){if(discovery)dismissGraph();else resetGraph();}
+  function resetGraph(){++serial;controller?.abort();data=null;known=false;panel.hidden=true;open=false;}
   function refresh(){if(state.selected&&open)request(state.selected,false,true);}
-  roster.onchange=()=>{preferred.set('roster',roster.value);name.hidden=apply.hidden=roster.value!=='character';if(roster.value==='character'){name.value=name.value||state.name;apply.focus();}else if(selectedId)request(selectedId,false)};
+  roster.onchange=()=>{if(!discovery)preferred.set('roster',roster.value);name.hidden=apply.hidden=roster.value!=='character';if(roster.value==='character'){name.value=name.value||state.name;apply.focus();}else if(selectedId)request(selectedId,false)};
   apply.onclick=()=>{if(selectedId)request(selectedId,false)};
   name.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();apply.click();}};
   $('chain-minus').onclick=()=>zoom(1/1.2);$('chain-plus').onclick=()=>zoom(1.2);$('chain-fit').onclick=fit;$('chain-close').onclick=closePanel;
@@ -178,5 +222,5 @@
   board.addEventListener('pointerup',()=>drag=null);board.addEventListener('pointercancel',()=>drag=null);
   board.addEventListener('wheel',e=>{if(!e.ctrlKey)return;e.preventDefault();const bounds=board.getBoundingClientRect();zoom(Math.exp(-e.deltaY*.002),e.clientX-bounds.left,e.clientY-bounds.top);},{passive:false});
   board.tabIndex=0;board.addEventListener('keydown',e=>{const offsets={ArrowLeft:[30,0],ArrowRight:[-30,0],ArrowUp:[0,30],ArrowDown:[0,-30]};if(offsets[e.key]&&e.target===board){e.preventDefault();x+=offsets[e.key][0];y+=offsets[e.key][1];transform();}});
-  window.QuestChain={selected,clear,refresh,party(id){const n=data?.nodes.find(n=>n.id===id);if(!n)return null;return {chain:true,title:n.title,group:{name:roster.value==='character'?name.value:roster.value==='watch'?'Playerbot Watch':selectedGroup()?.name||'Selected group'},characters:n.progress||[],allowed_classes:Object.entries(classes).filter(([k])=>n.class_mask>0&&(n.class_mask&(1<<(Number(k)-1)))).map(([,v])=>v)};}};
+  window.QuestChain={showGraph,dismissGraph,selected,clear,refresh,party(id){const n=data?.nodes.find(n=>n.id===id);if(!n)return null;return {chain:true,title:n.title,group:{name:roster.value==='character'?name.value:roster.value==='watch'?'Playerbot Watch':selectedGroup()?.name||'Selected group'},characters:n.progress||[],allowed_classes:Object.entries(classes).filter(([k])=>n.class_mask>0&&(n.class_mask&(1<<(Number(k)-1)))).map(([,v])=>v)};}};
 })();
