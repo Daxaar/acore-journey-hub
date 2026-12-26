@@ -1,5 +1,6 @@
 """Read-only, realm-local quest relationship graph and saved progression."""
 from collections import defaultdict, deque
+from functools import cached_property
 import json
 import subprocess
 import threading
@@ -7,6 +8,7 @@ import time
 
 from connection import mysql_command, database_sql, database_environment
 from mysql_access import DatabaseError, name_filter
+from quest_discovery import ChainIndex
 
 MAX_NODES = 200
 MAX_CATALOGUE = 30000
@@ -23,7 +25,7 @@ SELECT JSON_ARRAY('quest',q.ID,q.LogTitle,q.MinLevel,q.AllowableRaces,q.RewardNe
  COALESCE(a.BreadcrumbForQuestId,0),COALESCE(a.AllowableClasses,0),COALESCE(a.SpecialFlags,0),
  q.Flags,COALESCE(a.MaxLevel,0),COALESCE(a.RequiredSkillID,0),COALESCE(a.RequiredSkillPoints,0),
  COALESCE(a.RequiredMinRepFaction,0),COALESCE(a.RequiredMaxRepFaction,0),
- q.RequiredFactionId2,q.TimeAllowed,q.QuestSortID,IF(st.startquest IS NULL,0,1))
+ q.RequiredFactionId2,q.TimeAllowed,q.QuestSortID,IF(st.startquest IS NULL,0,1),q.QuestLevel)
 FROM acore_world.quest_template q LEFT JOIN acore_world.quest_template_addon a ON a.ID=q.ID
 LEFT JOIN (SELECT DISTINCT startquest FROM acore_world.item_template WHERE startquest>0) st ON st.startquest=q.ID
 ORDER BY q.ID LIMIT 30001;
@@ -50,7 +52,7 @@ def read_rows(sql):
 
 
 FIELDS = ('id','title','min_level','race_mask','reward_next','prev','next','exclusive','breadcrumb',
-          'class_mask','special','flags','max_level','skill','skill_points','rep_min','rep_max','rep_objective','timed','sort','item_start')
+          'class_mask','special','flags','max_level','skill','skill_points','rep_min','rep_max','rep_objective','timed','sort','item_start','level')
 QUEST_CONDITIONS = {8,9,14,28,47,48,101}
 SEASONAL_SORTS = {-22,-284,-366,-369,-370,-374,-376}
 def seasonal(row): return row.get('sort') in SEASONAL_SORTS and not row.get('special',0)&1
@@ -101,6 +103,10 @@ class RelationshipIndex:
                 if kind in QUEST_CONDITIONS and val>0:
                     self.link(val,target,'condition','Condition '+str(kind))
         self.progression=any(66000<=k<=66030 for k in self.nodes)
+
+    @cached_property
+    def discovery(self):
+        return ChainIndex(self)
 
     def previous(self, source,target,signed,field):
         if signed not in self.prev[target]:
@@ -288,14 +294,21 @@ class RelationshipIndex:
 class QuestChainProvider:
     def __init__(self, reader=read_rows):
         self.reader=reader; self.lock=threading.Lock(); self.index=None; self.loaded=0
+
+    def catalogue(self, refresh=False):
+        """Share the same realm snapshot between discovery and the legacy graph."""
+        with self.lock:
+            age = time.monotonic() - self.loaded
+            if self.index is None or age > CACHE_SECONDS or (refresh and age > 10):
+                self.index = RelationshipIndex(self.reader(CATALOGUE))
+                self.loaded = time.monotonic()
+            return self.index
+
     def get(self,quest_id,names=(),refresh=False):
         if type(quest_id) is not int or not 0<quest_id<=2147483647:raise ValueError('Invalid quest ID.')
         if len(names)>32:raise ValueError('Choose at most 32 characters.')
         if names:name_filter('c',names)
-        with self.lock:
-            if self.index is None or time.monotonic()-self.loaded>CACHE_SECONDS or (refresh and time.monotonic()-self.loaded>10):
-                self.index=RelationshipIndex(self.reader(CATALOGUE));self.loaded=time.monotonic()
-            index=self.index
+        index = self.catalogue(refresh)
         graph=index.component(quest_id)
         if not names or not graph['has_chain']:
             graph['characters']=[];return graph

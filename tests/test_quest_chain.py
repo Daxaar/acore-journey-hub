@@ -83,3 +83,59 @@ class QuestChainTests(unittest.TestCase):
     def test_read_only_transport(self):
         with patch('quest_chain.subprocess.run',return_value=SimpleNamespace(returncode=0,stdout='{"kind":"meta","read_only":0}')):
             with self.assertRaises(DatabaseError):read_rows('SELECT 1')
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_defias_and_side_quest(self):
+        ids = [65, 132, 135, 141, 142, 155, 166]
+        rows = [q(65, min_level=14, level=18)]
+        rows += [q(b, prev=a, reward_next=166 if b == 155 else 0)
+                 for a, b in zip(ids, ids[1:])]
+        rows.append(q(214, prev=155))
+        discovery = RelationshipIndex(rows).discovery
+        chain = discovery.for_quest(142)
+        self.assertEqual(chain['layers'], [[i] for i in ids])
+        self.assertEqual(chain['starts'], [dict(id=65, minimum=14, recommended=18)])
+        self.assertEqual(chain['length'], 7)
+        self.assertIsNone(discovery.for_quest(214))
+        self.assertEqual(chain, RelationshipIndex(rows[::-1]).discovery.for_quest(166))
+        self.assertTrue(any(e['target'] == 214 for e in chain['links']))
+
+    def test_groups_and_missing_levels(self):
+        rows = [q(188, exclusive=-193, next=208, min_level=0, level=-1),
+                q(193, exclusive=-193), q(197, exclusive=-193), q(208),
+                q(993), q(994, prev=993, exclusive=994), q(995, prev=993, exclusive=994)]
+        index = RelationshipIndex(rows).discovery
+        gate = index.for_quest(208)
+        self.assertEqual(gate['required_groups'], [[188, 193, 197]])
+        self.assertEqual(gate['layers'], [[188, 193, 197], [208]])
+        self.assertEqual(gate['starts'][0], dict(id=188, minimum=None, recommended=None))
+        self.assertEqual(index.for_quest(993)['alternatives'], [[994, 995]])
+
+    def test_unlock_join_and_evidence(self):
+        rows = [q(1, reward_next=5), q(2, prev=1), q(3, prev=2, next=9),
+                q(4, prev=2), q(5, breadcrumb=3), q(6, prev=5, next=9),
+                q(9), q(10, prev=9), ['condition', 10, 0, 8, 0, 6, 0, 0, 0, 0]]
+        index = RelationshipIndex(rows).discovery
+        self.assertEqual(index.for_quest(1)['length'], 2)
+        self.assertEqual(index.for_quest(9)['length'], 2)
+        self.assertTrue(index.for_quest(9)['uncertain'])
+        self.assertEqual(index.links_by_quest[4][0]['source'], 2)
+        self.assertEqual({e['kind'] for e in index.for_quest(5)['links']},
+                         {'suggested', 'breadcrumb', 'required', 'condition'})
+        link = next(e for e in index.for_quest(9)['links'] if e['source'] == 6 and e['target'] == 9)
+        self.assertEqual((link['source_chain'], link['target_chain'], link['evidence']),
+                         (5, 9, ['NextQuestID']))
+
+    def test_cycle_missing_and_large_chains(self):
+        rows = [q(1, prev=2), q(2, prev=1), q(3, prev=999), q(4, prev=3)]
+        index = RelationshipIndex(rows).discovery
+        self.assertEqual(index.for_quest(1)['unresolved'], [1, 2])
+        self.assertFalse(index.for_quest(1)['starts'])
+        self.assertTrue(index.for_quest(4)['uncertain'])
+        rows = [q(i, prev=i-1) for i in range(1, MAX_NODES+5)]
+        provider = QuestChainProvider(lambda sql: rows)
+        self.assertTrue(provider.get(1)['truncated'])
+        index = provider.catalogue().discovery
+        self.assertIs(index, provider.catalogue().discovery)
+        self.assertEqual(index.for_quest(1)['length'], MAX_NODES+4)
