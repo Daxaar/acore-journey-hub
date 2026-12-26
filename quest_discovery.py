@@ -2,6 +2,11 @@
 from collections import defaultdict
 
 
+def _excluded_title(title):
+    title = title.lstrip().casefold()
+    return title.startswith(('<deprecated>', '<nyi>')) or '<unused>' in title or '<txt>' in title
+
+
 def _common_group(nodes, ids):
     groups = {nodes[i]['exclusive'] for i in ids}
     return groups.pop() if len(groups) == 1 else 0
@@ -21,7 +26,7 @@ class ChainIndex:
     def __init__(self, catalogue):
         nodes = catalogue.nodes
         self.excluded = {i for i, q in nodes.items()
-                         if q['title'].lstrip().casefold().startswith(('<deprecated>', '<nyi>'))}
+                         if _excluded_title(q['title'])}
         evidence = {edge: set(fields) for edge, fields in catalogue.edges.items()
                     if edge[0] not in self.excluded and edge[1] not in self.excluded}
         parents = defaultdict(set)

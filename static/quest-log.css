@@ -81,7 +81,27 @@
 #discovery-controls label { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 #discovery-controls select { padding:8px; max-width:100%; background:var(--input); color:var(--text); border:1px solid var(--border); border-radius:4px; }
 #discovery[hidden], #discovery-pages[hidden], .discovering .quest-pages, .discovering .quest-window-footer, .discovering #quest-chain-panel {display:none;}
-#discovery {background:linear-gradient(110deg,#151913,#24231c);color:#e6dfcf;padding:clamp(12px,3vw,32px);overflow-wrap:anywhere;}
+#discovery {background:linear-gradient(110deg,#151913,#24231c);color:#e6dfcf;padding:0 12px;overflow-wrap:anywhere;
+  display:flex;flex-direction:column;box-sizing:border-box;height:60dvh;
+}
+#discovery-content {
+  flex:1;min-height:0;overflow-y:auto;scrollbar-gutter:stable;scrollbar-color:#908568 #161914;
+  padding:6px 12px;scroll-padding:6px;
+}
+#discovery-pages {flex:none;padding:8px 4px;}
+.discovering .quest-window-title {padding:4px 14px;}
+.discovering .quest-window-title h2 {font-size:17px;text-align:left;}
+.discovering .quest-book {display:none;}
+.discovering .quest-window-toolbar {padding:5px 14px;}
+#discovery .story-row {padding:8px 0;gap:3px 8px;}
+#discovery .story-row .story-summary {font-size:13px;margin:2px 0;gap:4px 14px;}
+#discovery .story-row .story-title {font-size:17px;}
+@media(max-width:600px){
+  #discovery {padding:0 5px;}
+  #discovery-content {padding:6px;}
+  #discovery-pages {gap:3px;padding:6px 0;}
+  #discovery-pages button {font-size:12px;}
+}
 #discovery h3,.story-title {font:22px Georgia,serif;color:#ffdf87;}
 #discovery .story-title {background:none;border:none;padding:0;text-align:left;color:#ffdf87;}
 .story-row, .story-step {padding:15px 0;border-bottom:1px solid #61543a;}

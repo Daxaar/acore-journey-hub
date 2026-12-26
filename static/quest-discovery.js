@@ -36,7 +36,9 @@ window.QuestDiscovery = (() => {
     if(item.seasonal) line.append(node('span','Seasonal'));
     return line;
   }
+  let resultsTop=0;
   function open(id, chains=true) {
+    if(!detail) resultsTop=content.scrollTop;
     detail = {id,chains};
     load(true);
   }
@@ -118,8 +120,8 @@ window.QuestDiscovery = (() => {
     }
     if(related.childElementCount) content.append(node('h4','Connections'),related);
   }
-  function back() {detail=null;load(true);}
-  async function load(focus=false) {
+  function back() {detail=null;load(true,resultsTop);}
+  async function load(focus=false,top=0) {
     window.QuestChain?.dismissGraph();
     controller?.abort();
     const current=controller=new AbortController();
@@ -160,7 +162,8 @@ window.QuestDiscovery = (() => {
         $('discovery-page').textContent='Page '+(page+1)+' of '+Math.ceil(data.total/data.page_size);
       }
       $('quest-refreshed').textContent='Last successful refresh · '+new Date().toLocaleTimeString();
-      if(focus) content.focus();
+      content.scrollTop=top;
+      if(focus) content.focus({preventScroll:true});
     } catch(e) {
       if(controller===current) status.textContent=e.name==='AbortError'?'Request timed out. Try Refresh Now.':e.message;
     } finally {clearTimeout(timeout);}
@@ -196,7 +199,10 @@ window.QuestDiscovery = (() => {
     load();
     return true;
   }
-  view.onchange=()=>loadList(true);
+  view.onchange=()=>{
+    loadList(true);
+    if(view.value) $('quest-browser').scrollIntoView({block:'nearest'});
+  };
   character.onchange=()=>{
     progress.disabled=!character.value;
     if(progress.disabled)progress.value='all';

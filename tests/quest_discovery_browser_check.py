@@ -28,6 +28,25 @@ def check(base, members):
             assert trigger.evaluate('el => document.activeElement === el')
 
         page.select_option('#discovery-view', 'chains')
+        page.wait_for_selector('#discovery-next')
+        for width,height in [(1280,720),(390,844),(1440,900)]:
+            page.set_viewport_size(dict(width=width,height=height))
+            page.locator('#quest-browser').evaluate("el=>el.scrollIntoView({block:'nearest'})")
+            assert page.evaluate('''() => {
+                const list=document.querySelector('#discovery-content');
+                const pager=document.querySelector('#discovery-pages');
+                const before=pager.getBoundingClientRect();
+                list.scrollTop=list.scrollHeight;
+                return list.scrollTop>0 && before.top===pager.getBoundingClientRect().top &&
+                    before.bottom<=innerHeight && list.getBoundingClientRect().top>=0;
+            }''')
+        page.click('#discovery-next')
+        page.get_by_text('Page 2 of',exact=False).wait_for()
+        assert page.locator('#discovery-content').evaluate('el=>el.scrollTop') == 0
+        page.locator('.story-title').last.click()
+        page.get_by_text('← Back to results').click()
+        page.get_by_text('Page 2 of',exact=False).wait_for()
+        assert page.locator('#discovery-content').evaluate('el=>el.scrollTop') > 0
         page.fill('#quest-search', '11479')
         page.press('#quest-search', 'Enter')
         icon = page.locator('[aria-label="Visualise chain for quest #11479"]')

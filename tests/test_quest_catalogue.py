@@ -42,6 +42,13 @@ class CatalogueTests(unittest.TestCase):
                 self.fetch(chains,id=i,hide_seasonal=1)
         self.assertEqual(self.fetch()['total'], 3)
 
+    def test_unused_and_text_markers(self):
+        self.rows[0] = quest(1, title='<unused> placeholder')
+        self.rows[1] = quest(2, prev=1, title='Example <TxT>')
+        self.assertEqual(self.fetch(False)['total'], 6)
+        self.assertEqual(self.fetch()['total'], 2)
+        self.assertIsNone(self.fetch(False, id=3)['item']['chain_id'])
+
     def test_excluded_titles(self):
         self.rows[2] = quest(3, prev=2, title=' <nYi> Old')
         self.rows[3] = quest(4, title='<DEPRECATED> Old')
