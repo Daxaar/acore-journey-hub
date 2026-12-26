@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Quest Log · AzerothCore Journey Hub</title><link rel="icon" href="/emblem.svg">
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/quest-log.css">
-<script src="/wowhead.js" defer></script><script src="/item-tooltip.js" defer></script><script src="/appearance.js"></script><script src="/quest-log.js" defer></script><script src="/quest-chain.js" defer></script><link rel="stylesheet" href="/quest-chain.css"></head>
+<script src="/wowhead.js" defer></script><script src="/item-tooltip.js" defer></script><script src="/appearance.js"></script><script src="/quest-log.js" defer></script><script src="/quest-discovery.js" defer></script><script src="/quest-chain.js" defer></script><link rel="stylesheet" href="/quest-chain.css"></head>
 <body><header class="topbar">
     <a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44">
       <span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
@@ -44,6 +44,15 @@ Completed history records hand-ins, without historical counters or reward choice
 <button id="mode-active" type="button" role="tab" aria-controls="quest-browser" aria-selected="true">Active quests</button>
 <button id="mode-completed" type="button" role="tab" aria-controls="quest-browser" aria-selected="false" tabindex="-1">Completed quests</button>
 <button id="mode-all" type="button" role="tab" aria-controls="quest-browser" aria-selected="false" tabindex="-1">All quests · world search</button></div>
+<div id="discovery-controls" hidden>
+<label>Browse <select id="discovery-view">
+<option value="">World search</option><option value="quests">Quest progress</option><option value="chains">Quest chains</option></select></label>
+<div id="discovery-filters" hidden>
+<label>Character <select id="discovery-character"><option value="">Browse without a character</option></select></label>
+<label>Progress <select id="discovery-progress" disabled><option value="all">All</option><option value="not_started">Not Started</option><option value="in_progress">In Progress</option><option value="completed">Completed</option><option value="incomplete">Incomplete</option></select></label>
+<label>Order <select id="discovery-sort"><option value="title">Title</option><option value="shortest">Shortest first</option><option value="longest">Longest first</option></select></label>
+<label><input type="checkbox" id="discovery-hide"> Hide seasonal quests and chains</label>
+</div></div>
 <form id="quest-search-form"><label for="quest-search">Search quests</label><input id="quest-search" maxlength="100" type="search" placeholder="Title, text or exact quest ID…">
 <label for="quest-class">Class</label><select id="quest-class" aria-describedby="quest-class-note"><option value="0">All classes</option><option value="1">Warrior</option><option value="2">Paladin</option><option value="3">Hunter</option><option value="4">Rogue</option><option value="5">Priest</option><option value="6">Death Knight</option><option value="7">Shaman</option><option value="8">Mage</option><option value="9">Warlock</option><option value="11">Druid</option></select>
 <button class="subtle-button">Search</button><button id="quest-search-clear" type="button" class="subtle-button">Clear</button></form>
@@ -53,6 +62,12 @@ Completed history records hand-ins, without historical counters or reward choice
 <section id="quest-browser" class="quest-window" role="tabpanel" aria-labelledby="mode-active">
 <header class="quest-window-title"><span class="quest-book" aria-hidden="true">✦</span><h2>Quest Log</h2><span id="quest-owner"></span></header>
 <div class="quest-window-toolbar"><strong id="quest-count">Quests: —</strong><span id="quest-view-label">Active quests</span></div>
+<div id="discovery" hidden>
+<div id="discovery-status" role="status"></div>
+<div id="discovery-content" tabindex="-1"></div>
+<nav class="quest-pagination" aria-label="Catalogue pages" id="discovery-pages">
+<button id="discovery-prev" type="button">← Previous</button><span id="discovery-page"></span><button id="discovery-next" type="button">Next →</button>
+</nav></div>
 <div class="quest-pages"><aside class="quest-index" aria-label="Quest list"><div id="quest-list" aria-live="polite"><p class="quest-list-empty">Opening the journal…</p></div>
 <nav class="quest-pagination" aria-label="Quest result pages"><button id="quest-prev" type="button">← Previous</button><span id="quest-page" role="status"></span><button id="quest-next" type="button">Next →</button></nav></aside>
 <article id="quest-detail" class="quest-parchment" aria-label="Selected quest details" tabindex="0"><p class="quest-detail-empty">Select a quest to read its story.</p></article></div>

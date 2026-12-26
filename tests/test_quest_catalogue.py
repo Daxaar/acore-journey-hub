@@ -43,7 +43,7 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(self.fetch()['total'], 3)
 
     def test_inputs_and_spec(self):
-        for query in [dict(page=-1),dict(sort='bad'),dict(hide_seasonal='no'),dict(id=0),dict(extra=1)]:
+        for query in [dict(page=-1),dict(sort='bad'),dict(hide_seasonal='no'),dict(id=0),dict(q='x'*101),dict(extra=1)]:
             with self.assertRaises(ValueError):
                 self.fetch(**query)
         self.reader.assert_not_called()
@@ -86,3 +86,25 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual((item['progress'],item['completed'],item['length'],item['untaken']),
                          ('completed',2,3,[3]))
         self.assertEqual(self.fetch(name='Amber',id=4)['item']['progress'],'in_progress')
+
+    def test_paging_and_realm_isolation(self):
+        self.rows = [quest(i) for i in range(1, 81)]
+        self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
+            ['character', 1], *[['reward', i, 1] for i in range(2, 81, 2)]]
+        page = self.fetch(False, name='Amber', progress='completed', page=1)
+        self.assertEqual((page['total'], len(page['items'])), (40, 10))
+        self.assertTrue(all(item['id'] % 2 == 0 for item in page['items']))
+        other = QuestChainProvider(lambda sql: [quest(2, title='Other')] if 'quest_template' in sql
+                                   else [['character', 1]])
+        data = Catalogue(other, PATHS[0], {'name':['Amber'],'id':['2']}, ['Amber']).get()['item']
+        self.assertEqual((data['title'], data['progress']), ('Other', 'not_started'))
+        self.assertEqual(self.fetch(False, name='Amber', id=2)['item']['progress'], 'completed')
+
+    def test_resettable_choices_and_duplicate_evidence(self):
+        self.rows = [quest(1, reward_next=2), quest(2, prev=1, exclusive=2, special=1),
+                     quest(3, prev=1, exclusive=2, special=1)]
+        self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
+            ['character',1], ['reward',1,1], ['reward',2,1]]
+        detail = self.fetch(name='Amber', id=1)
+        self.assertEqual(detail['item']['progress'], 'unknown')
+        self.assertFalse(any(e['kind']=='suggested' for e in detail['links']))

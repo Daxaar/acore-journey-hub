@@ -283,7 +283,9 @@ async function loadDetail() {
   finally {clearTimeout(timeout);if(request===state.detailRequest)$('quest-detail').setAttribute('aria-busy','false');}
 }
 async function loadList(reset=false) {
-  resetParty();state.chainSelection=false;window.QuestChain?.refresh();
+  resetParty();state.chainSelection=false;
+  if(window.QuestDiscovery?.sync(reset))return;
+  window.QuestChain?.refresh();
   if(state.mode!=='all'&&!state.name){
     ++state.listRequest;++state.detailRequest;state.listController?.abort();state.detailController?.abort();state.list=null;state.selected=null;
     updateControls();saveURL();error('');clearDetail(watchView?'Add characters to Playerbot Watch on the Dashboard.':'Enter a character name or create a group on the Dashboard.');
@@ -421,4 +423,4 @@ async function init() {
   catch(e) {renderGroupControls();$('quest-group-status').textContent=e.message+' Use Refresh Now to retry.';}
   loadList(true);
 }
-init();
+window.addEventListener('DOMContentLoaded',init);

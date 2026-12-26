@@ -349,6 +349,7 @@ ASSETS.update({
     '/skills-ui.js': ('skills-ui.js', 'text/javascript; charset=utf-8'),
     '/quest-log': ('quest-log.html', 'text/html; charset=utf-8'),
     '/quest-log.js': ('quest-log.js', 'text/javascript; charset=utf-8'),
+    '/quest-discovery.js': ('quest-discovery.js', 'text/javascript; charset=utf-8'),
     '/quest-chain.js': ('quest-chain.js', 'text/javascript; charset=utf-8'),
     '/quest-chain.css': ('quest-chain.css', 'text/css; charset=utf-8'),
     '/quest-log.css': ('quest-log.css', 'text/css; charset=utf-8'),

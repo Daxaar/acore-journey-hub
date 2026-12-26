@@ -17,15 +17,15 @@ class Catalogue:
         query = {k: v[0] for k, v in params.items()}
         self.chains = path == PATHS[1]
         self.page = int(query.get('page', 0))
-        self.search = query.get('q', '').strip().casefold()
+        search = query.get('q', '')
         self.class_id = int(query.get('class', 0))
         self.selected = int(query['id']) if 'id' in query else None
-        parameters('all', search=self.search, page=self.page,
+        parameters('all', search=search, page=self.page,
                    class_id=self.class_id, quest_id=self.selected)
+        self.search = search.strip().casefold()
         self.sort = query.get('sort', 'title')
         if self.sort not in SORTS or query.get('hide_seasonal', '0') not in ('0', '1'):
             raise ValueError('Invalid sort or seasonal option.')
-        self.hide = query.get('hide_seasonal') == '1'
         name = query.get('name', '')
         self.progress = query.get('progress', 'all')
         if self.progress not in FILTERS or (not name and self.progress != 'all'):
@@ -38,7 +38,7 @@ class Catalogue:
         self.player = Progress(provider.reader, name, self.world) if name else None
         self.index = self.world.discovery
         self.hidden = set()
-        if self.hide:
+        if query.get('hide_seasonal') == '1':
             self.hidden.update(self.world.seasonal_ids)
             excluded = {self.index.membership.get(i) for i in self.hidden} - {None}
             self.hidden.update(i for i, cid in self.index.membership.items() if cid in excluded)
@@ -65,12 +65,16 @@ class Catalogue:
         return result
 
     def links(self, edges):
-        return [dict(edge, source_title=self.world.nodes[a]['title'],
-                     target_title=self.world.nodes[b]['title'])
-                for edge in edges
-                for a, b in [(edge['source'], edge['target'])]
-                if a in self.world.nodes and b in self.world.nodes
-                and a not in self.hidden and b not in self.hidden]
+        visible = []
+        for edge in edges:
+            a, b = edge['source'], edge['target']
+            if a in self.hidden or b in self.hidden or a not in self.world.nodes or b not in self.world.nodes:
+                continue
+            if edge['kind'] == 'suggested' and (a, b, 'required') in self.world.edges:
+                continue
+            visible.append(dict(edge, source_title=self.world.nodes[a]['title'],
+                                target_title=self.world.nodes[b]['title']))
+        return visible
 
     def get(self):
         if self.selected is not None:
@@ -94,13 +98,12 @@ class Catalogue:
             key = self.index.membership.get(i) if self.chains else i
             if key is not None:
                 matches.setdefault(key, i)
+        accepted = ('not_started', 'in_progress') if self.progress == 'incomplete' else (self.progress,)
         items = []
         for key, hit in matches.items():
             item = self.chain(key) if self.chains else self.quest(key)
-            if self.progress != 'all':
-                accepted = ('not_started','in_progress') if self.progress == 'incomplete' else (self.progress,)
-                if item['progress'] not in accepted:
-                    continue
+            if self.progress != 'all' and item['progress'] not in accepted:
+                continue
             if self.chains and self.search:
                 item['match'] = self.quest(hit)
             items.append(item)
@@ -148,7 +151,7 @@ SELECT JSON_ARRAY('reward',r.quest,r.active) FROM acore_characters.characters c
             return 'unknown'
         if self.rewards.get(i) == 1:
             return 'completed'
-        if i in self.rewards or q['special'] & 1 or q['flags'] & (4096 | 32768):
+        if i in self.rewards or i in self.world.seasonal_ids or q['special'] & 1 or q['flags'] & (4096 | 32768):
             return 'unknown'
         return 'not_started'
 
@@ -157,11 +160,17 @@ SELECT JSON_ARRAY('reward',r.quest,r.active) FROM acore_characters.characters c
         states = {i:self.state(i) for i in ids}
         completed = {i for i,s in states.items() if s == 'completed'}
         alternatives = set()
+        ambiguous = chain['uncertain']
         for choices in chain['alternatives']:
+            # Repeatable and seasonal exclusions can reset. A single saved
+            # hand-in does not establish a permanent choice for those groups.
+            if any(i in self.world.seasonal_ids or self.world.nodes[i]['special'] & 1 for i in choices):
+                ambiguous = True
+                continue
             if completed.intersection(choices):
                 alternatives.update(i for i in choices if states[i] == 'not_started')
         required = ids - alternatives
-        if not self.known or chain['uncertain'] or any(states[i]=='unknown' for i in required):
+        if not self.known or ambiguous or any(states[i]=='unknown' for i in required):
             state = 'unknown'
         elif required == completed:
             state = 'completed'
