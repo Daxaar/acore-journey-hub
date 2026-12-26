@@ -679,7 +679,7 @@ def _quest_paths():
     return {path: {'get': {
         'tags': ['Quests'], 'operationId': 'get'+resource,
         'summary': 'Browse '+label+' or fetch one by ID',
-        'description': 'Search any step. Titles starting with <DEPRECATED> or <NYI>, or containing <UNUSED> or <TXT>, are excluded. Inclusive level bounds apply to the quest or to one matching chain start. Unknown levels fail an active bound. Detail ignores list filters except seasonal exclusions.',
+        'description': 'Search any step. Titles starting with <DEPRECATED> or <NYI>, or containing <UNUSED> or <TXT>, are excluded. Inclusive level bounds apply to the quest or to one matching chain start. Unknown levels fail an active bound. Sorting by minimum orders quests or their lowest matching chain start by ascending minimum level, unknown last, then title and ID. Detail ignores list filters except seasonal exclusions.',
         'parameters': [dict(name=k, schema=v, **{'in':'query'}) for k,v in params.items()],
         'responses': {str(code): dict(description=description, content={'application/json': {
             'schema': {'$ref': '#/components/schemas/'+(resource+'Response' if code==200 else 'ErrorResponse')}

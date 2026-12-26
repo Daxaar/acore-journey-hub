@@ -40,6 +40,10 @@ def check(base, members):
                 return list.scrollTop>0 && before.top===pager.getBoundingClientRect().top &&
                     before.bottom<=innerHeight && list.getBoundingClientRect().top>=0;
             }''')
+        with page.expect_response(lambda r: '/api/quest-chains?' in r.url and 'sort=minimum' in r.url) as sorted_page:
+            page.select_option('#discovery-sort', 'minimum')
+        assert sorted_page.value.ok
+        page.wait_for_selector('#discovery-next')
         page.click('#discovery-next')
         page.get_by_text('Page 2 of',exact=False).wait_for()
         assert page.locator('#discovery-content').evaluate('el=>el.scrollTop') == 0

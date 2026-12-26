@@ -21,7 +21,7 @@ def level_ranges(query):
 
 PAGE_SIZE = 30
 FILTERS = ('all', 'not_started', 'in_progress', 'completed', 'incomplete')
-SORTS = ('title', 'shortest', 'longest')
+SORTS = ('title', 'shortest', 'longest', 'minimum')
 PATHS = ('/api/quest-catalogue', '/api/quest-chains')
 
 
@@ -118,21 +118,38 @@ class Catalogue:
             if key is not None:
                 matches.setdefault(key, i)
         accepted = ('not_started', 'in_progress') if self.progress == 'incomplete' else (self.progress,)
+        minimums = {}
         items = []
         for key, hit in matches.items():
             item = self.chain(key) if self.chains else self.quest(key)
-            if self.ranges:
+            if self.ranges or self.sort == 'minimum':
                 starts = item['starts'] if self.chains else [item]
-                if not any(all(start[field] is not None and low <= start[field] <= high
-                               for field, (low, high) in self.ranges.items()) for start in starts):
-                    continue
+                if self.ranges:
+                    starts = [start for start in starts if all(
+                        start[field] is not None and low <= start[field] <= high
+                        for field, (low, high) in self.ranges.items())]
+                    if not starts:
+                        continue
+                if self.sort == 'minimum':
+                    minimums[key] = min((s['minimum'] for s in starts if s['minimum'] is not None),
+                                        default=float('inf'))
             if self.progress != 'all' and item['progress'] not in accepted:
                 continue
             if self.chains and self.search:
                 item['match'] = self.quest(hit)
             items.append(item)
-        direction = {'title': 0, 'shortest': 1, 'longest': -1}[self.sort]
-        items.sort(key=lambda x: (direction*x['length'], x['title'].casefold(), x['id']))
+        def sort_key(item):
+            if self.sort == 'minimum':
+                rank = minimums[item['id']]
+            elif self.sort == 'shortest':
+                rank = item['length']
+            elif self.sort == 'longest':
+                rank = -item['length']
+            else:
+                rank = 0
+            return rank, item['title'].casefold(), item['id']
+
+        items.sort(key=sort_key)
         offset = PAGE_SIZE * self.page
         return dict(history_available=self.player.known if self.player else None, total=len(items), page=self.page, page_size=PAGE_SIZE,
                     items=items[offset:offset+PAGE_SIZE])

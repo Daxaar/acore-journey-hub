@@ -24,6 +24,13 @@ class CatalogueTests(unittest.TestCase):
         return Catalogue(self.provider, PATHS[int(chains)], {k:[str(v)] for k,v in kwargs.items()},
                          ['Amber', 'Blue']).get()
 
+    def test_minimum_sort(self):
+        self.rows[0] = quest(1, min_level=10)
+        self.rows[3] = quest(4, min_level=0)
+        self.assertEqual([x['id'] for x in self.fetch(sort='minimum')['items']], [7, 1, 4])
+        quests = self.fetch(False, sort='minimum')['items']
+        self.assertEqual([x['id'] for x in quests], [2, 3, 5, 6, 7, 8, 1, 4])
+
     def test_search_sort_and_detail(self):
         hit = self.fetch(q='middle')['items'][0]
         self.assertEqual((hit['id'],hit['length'],hit['match']['id']), (1,3,2))
