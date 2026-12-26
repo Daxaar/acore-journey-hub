@@ -1,6 +1,7 @@
 """Read-only quest and chain resources. Only the world index is shared."""
 
 from quest_log import parameters
+from mysql_access import DatabaseError, name_filter
 
 PAGE_SIZE = 30
 FILTERS = ('all', 'not_started', 'in_progress', 'completed', 'incomplete')
@@ -10,7 +11,7 @@ PATHS = ('/api/quest-catalogue', '/api/quest-chains')
 
 class Catalogue:
     def __init__(self, provider, path, params, allowed=()):
-        if set(params) - {'q', 'class', 'page', 'sort', 'hide_seasonal', 'id'} or any(
+        if set(params) - {'q', 'class', 'page', 'sort', 'hide_seasonal', 'id', 'name', 'progress'} or any(
                 len(v) != 1 for v in params.values()):
             raise ValueError('Supply one value per catalogue parameter.')
         query = {k: v[0] for k, v in params.items()}
@@ -25,7 +26,16 @@ class Catalogue:
         if self.sort not in SORTS or query.get('hide_seasonal', '0') not in ('0', '1'):
             raise ValueError('Invalid sort or seasonal option.')
         self.hide = query.get('hide_seasonal') == '1'
+        name = query.get('name', '')
+        self.progress = query.get('progress', 'all')
+        if self.progress not in FILTERS or (not name and self.progress != 'all'):
+            raise ValueError('Choose a character and a valid progress filter.')
+        if name:
+            name_filter('c', [name])
+            if name.lower() not in {member.lower() for member in allowed}:
+                raise PermissionError('Choose a saved group member or watched playerbot.')
         self.world = provider.catalogue()
+        self.player = Progress(provider.reader, name, self.world) if name else None
         self.index = self.world.discovery
         self.hidden = set()
         if self.hide:
@@ -37,6 +47,7 @@ class Catalogue:
         q = self.world.nodes[i]
         cid = self.index.membership.get(i)
         return dict(id=i, title=q['title'], chain_id=cid,
+                    progress=self.player.state(i) if self.player else None,
                     length=self.index.chains[cid]['length'] if cid else 1,
                     seasonal=i in self.world.seasonal_ids)
 
@@ -45,6 +56,8 @@ class Catalogue:
         first = c['starts'][0]['id'] if c['starts'] else cid
         result = dict(id=cid, title=self.world.nodes[first]['title'], length=c['length'],
                       starts=c['starts'], uncertain=c['uncertain'])
+        if self.player:
+            result.update(self.player.summary(c))
         if detail:
             result.update(layers=[[self.quest(i) for i in layer] for layer in c['layers']],
                           unresolved=[self.quest(i) for i in c['unresolved']],
@@ -84,11 +97,77 @@ class Catalogue:
         items = []
         for key, hit in matches.items():
             item = self.chain(key) if self.chains else self.quest(key)
+            if self.progress != 'all':
+                accepted = ('not_started','in_progress') if self.progress == 'incomplete' else (self.progress,)
+                if item['progress'] not in accepted:
+                    continue
             if self.chains and self.search:
                 item['match'] = self.quest(hit)
             items.append(item)
         direction = {'title': 0, 'shortest': 1, 'longest': -1}[self.sort]
         items.sort(key=lambda x: (direction*x['length'], x['title'].casefold(), x['id']))
         offset = PAGE_SIZE * self.page
-        return dict(total=len(items), page=self.page, page_size=PAGE_SIZE,
+        return dict(history_available=self.player.known if self.player else None, total=len(items), page=self.page, page_size=PAGE_SIZE,
                     items=items[offset:offset+PAGE_SIZE])
+
+
+class Progress:
+    """One authorised character, one read-only snapshot, never shared across requests."""
+
+    def __init__(self, reader, name, world):
+        selected = name_filter('c', [name])
+        sql = f"""
+SELECT JSON_ARRAY('character',c.guid) FROM acore_characters.characters c WHERE {selected};
+SELECT JSON_ARRAY('status',s.quest,s.status) FROM acore_characters.characters c
+ JOIN acore_characters.character_queststatus s ON s.guid=c.guid WHERE {selected};
+SELECT JSON_ARRAY('reward',r.quest,r.active) FROM acore_characters.characters c
+ JOIN acore_characters.character_queststatus_rewarded r ON r.guid=c.guid WHERE {selected};
+"""
+        self.world = world
+        self.active = {}
+        self.rewards = {}
+        try:
+            rows = reader(sql)
+        except DatabaseError:
+            rows = []
+        self.known = sum(row[0] == 'character' for row in rows) == 1
+        for row in rows:
+            if row[0] == 'status':
+                self.active[row[1]] = row[2]
+            elif row[0] == 'reward':
+                self.rewards[row[1]] = row[2]
+
+    def state(self, i):
+        q = self.world.nodes[i]
+        if not self.known:
+            return 'unknown'
+        status = self.active.get(i, 0)
+        if status in (1, 3):
+            return 'in_progress'
+        if status:
+            return 'unknown'
+        if self.rewards.get(i) == 1:
+            return 'completed'
+        if i in self.rewards or q['special'] & 1 or q['flags'] & (4096 | 32768):
+            return 'unknown'
+        return 'not_started'
+
+    def summary(self, chain):
+        ids = {i for layer in chain['layers'] for i in layer} | set(chain['unresolved'])
+        states = {i:self.state(i) for i in ids}
+        completed = {i for i,s in states.items() if s == 'completed'}
+        alternatives = set()
+        for choices in chain['alternatives']:
+            if completed.intersection(choices):
+                alternatives.update(i for i in choices if states[i] == 'not_started')
+        required = ids - alternatives
+        if not self.known or chain['uncertain'] or any(states[i]=='unknown' for i in required):
+            state = 'unknown'
+        elif required == completed:
+            state = 'completed'
+        elif completed or 'in_progress' in states.values():
+            state = 'in_progress'
+        else:
+            state = 'not_started'
+        return dict(progress=state, completed=len(completed) if self.known else None,
+                    untaken=sorted(alternatives))

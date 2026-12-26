@@ -733,8 +733,13 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
             elif path in quest_catalogue.PATHS:
                 try:
                     params = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
-                    result = quest_catalogue.Catalogue(quest_chain, path, params).get()
+                    with cache.lock:
+                        allowed = {name for group in cache.groups.data['groups'] for name in group['members']}
+                        allowed.update(cache.bots)
+                    result = quest_catalogue.Catalogue(quest_chain, path, params, allowed).get()
                     self.json_response(200, result)
+                except PermissionError as exc:
+                    self.json_response(403, {'error': str(exc)})
                 except ValueError as exc:
                     self.json_response(400, {'error': str(exc)})
                 except LookupError as exc:

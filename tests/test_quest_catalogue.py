@@ -49,3 +49,40 @@ class CatalogueTests(unittest.TestCase):
         self.reader.assert_not_called()
         for path in PATHS:
             self.assertIn('200',build_spec()['paths'][path]['get']['responses'])
+
+    def test_access_precedes_all_reads(self):
+        with self.assertRaises(PermissionError):
+            self.fetch(name='Other')
+        with self.assertRaises(ValueError):
+            self.fetch(progress='incomplete')
+        self.reader.assert_not_called()
+
+    def test_switch_filters_and_unavailable(self):
+        from mysql_access import DatabaseError
+        def read(sql):
+            if 'quest_template' in sql:
+                return self.rows
+            if '416d626572' in sql:
+                return [['character',1],['reward',1,1],['status',2,1],['reward',4,0]]
+            return [['character',2],['reward',1,1],['reward',2,1],['reward',3,1]]
+        self.reader.side_effect = read
+        self.assertEqual(self.fetch(name='Amber',id=1)['item']['completed'],1)
+        self.assertEqual(self.fetch(name='Blue',id=1)['item']['completed'],3)
+        for value,total in [('all',3),('not_started',1),('in_progress',1),('incomplete',2),('completed',0)]:
+            self.assertEqual(self.fetch(name='Amber',progress=value)['total'],total)
+        self.assertEqual(self.fetch(False,name='Amber',progress='completed')['total'],1)
+        self.assertEqual(self.fetch(False,name='Amber',id=6)['item']['progress'],'unknown')
+        self.reader.side_effect = DatabaseError('not available')
+        self.assertIsNone(self.fetch(name='Amber',id=1)['item']['completed'])
+        self.assertFalse(self.fetch(name='Amber')['history_available'])
+        self.assertEqual(self.fetch(name='Amber',progress='incomplete')['total'],0)
+
+    def test_choices_and_required_groups(self):
+        self.rows = [quest(1),quest(2,prev=1,exclusive=2),quest(3,prev=1,exclusive=2),
+                     quest(4,exclusive=-4,next=6),quest(5,exclusive=-4,next=6),quest(6)]
+        self.reader.side_effect=lambda sql:self.rows if 'quest_template' in sql else [
+            ['character',1], *[['reward',i,1] for i in [1,2,4,6]]]
+        item=self.fetch(name='Amber',id=1)['item']
+        self.assertEqual((item['progress'],item['completed'],item['length'],item['untaken']),
+                         ('completed',2,3,[3]))
+        self.assertEqual(self.fetch(name='Amber',id=4)['item']['progress'],'in_progress')
