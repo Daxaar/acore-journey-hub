@@ -108,3 +108,6 @@
 
 .story-actions button[aria-haspopup=dialog] {display:inline-grid;place-items:center;min-width:34px;min-height:34px;padding:5px;}
 #chain-graph .chain-member {border-color:#efd67a;box-shadow:inset 5px 0 #efd67a;}
+
+#level-ranges {display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;flex-basis:100%;}
+#level-ranges input {width:5em;padding:7px;background:var(--input);color:var(--text);border:1px solid var(--border);border-radius:4px;}

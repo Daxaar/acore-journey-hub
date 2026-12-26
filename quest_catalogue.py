@@ -3,6 +3,22 @@
 from quest_log import parameters
 from mysql_access import DatabaseError, name_filter
 
+LEVEL_FIELDS = ('minimum', 'recommended')
+LEVEL_PARAMS = {field+'_'+bound for field in LEVEL_FIELDS for bound in ('from', 'to')}
+
+
+def level_ranges(query):
+    ranges = {}
+    for field in LEVEL_FIELDS:
+        if field+'_from' not in query and field+'_to' not in query:
+            continue
+        low, high = query.get(field+'_from', '1'), query.get(field+'_to', '255')
+        if not (low.isdecimal() and high.isdecimal() and 1 <= int(low) <= int(high) <= 255):
+            raise ValueError(f'Choose {field} levels from 1 to 255, lowest first.')
+        ranges[field] = (int(low), int(high))
+    return ranges
+
+
 PAGE_SIZE = 30
 FILTERS = ('all', 'not_started', 'in_progress', 'completed', 'incomplete')
 SORTS = ('title', 'shortest', 'longest')
@@ -11,10 +27,11 @@ PATHS = ('/api/quest-catalogue', '/api/quest-chains')
 
 class Catalogue:
     def __init__(self, provider, path, params, allowed=()):
-        if set(params) - {'q', 'class', 'page', 'sort', 'hide_seasonal', 'id', 'name', 'progress'} or any(
+        if set(params) - LEVEL_PARAMS - {'q', 'class', 'page', 'sort', 'hide_seasonal', 'id', 'name', 'progress'} or any(
                 len(v) != 1 for v in params.values()):
             raise ValueError('Supply one value per catalogue parameter.')
         query = {k: v[0] for k, v in params.items()}
+        self.ranges = level_ranges(query)
         self.chains = path == PATHS[1]
         self.page = int(query.get('page', 0))
         search = query.get('q', '')
@@ -37,16 +54,18 @@ class Catalogue:
         self.world = provider.catalogue()
         self.player = Progress(provider.reader, name, self.world) if name else None
         self.index = self.world.discovery
-        self.hidden = set()
+        self.hidden = set(self.index.excluded)
         if query.get('hide_seasonal') == '1':
             self.hidden.update(self.world.seasonal_ids)
-            excluded = {self.index.membership.get(i) for i in self.hidden} - {None}
+            excluded = {self.index.membership.get(i) for i in self.world.seasonal_ids} - {None}
             self.hidden.update(i for i, cid in self.index.membership.items() if cid in excluded)
 
     def quest(self, i):
         q = self.world.nodes[i]
         cid = self.index.membership.get(i)
         return dict(id=i, title=q['title'], chain_id=cid,
+                    minimum=q['min_level'] if q['min_level'] > 0 else None,
+                    recommended=q['level'] if q['level'] > 0 else None,
                     progress=self.player.state(i) if self.player else None,
                     length=self.index.chains[cid]['length'] if cid else 1,
                     seasonal=i in self.world.seasonal_ids)
@@ -102,6 +121,11 @@ class Catalogue:
         items = []
         for key, hit in matches.items():
             item = self.chain(key) if self.chains else self.quest(key)
+            if self.ranges:
+                starts = item['starts'] if self.chains else [item]
+                if not any(all(start[field] is not None and low <= start[field] <= high
+                               for field, (low, high) in self.ranges.items()) for start in starts):
+                    continue
             if self.progress != 'all' and item['progress'] not in accepted:
                 continue
             if self.chains and self.search:

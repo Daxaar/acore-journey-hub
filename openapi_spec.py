@@ -664,9 +664,10 @@ def build_spec(server_url=None, version=None):
 
 
 def _quest_paths():
-    from quest_catalogue import PATHS, SORTS, FILTERS
+    from quest_catalogue import PATHS, SORTS, FILTERS, LEVEL_PARAMS
     params = {
         'name': dict(type='string', pattern='^[A-Za-z]{2,12}$', description='Group member or watched bot'),
+        **{key: dict(type='integer', minimum=1, maximum=255) for key in sorted(LEVEL_PARAMS)},
         'progress': dict(type='string', enum=list(FILTERS), default='all'),
         'q': dict(type='string', maxLength=100, description='Title fragment or exact quest ID'),
         'id': dict(type='integer', minimum=1, description='Fetch full detail by resource ID'),
@@ -678,7 +679,7 @@ def _quest_paths():
     return {path: {'get': {
         'tags': ['Quests'], 'operationId': 'get'+resource,
         'summary': 'Browse '+label+' or fetch one by ID',
-        'description': 'Search any step. Detail ignores list filters except seasonal exclusions.',
+        'description': 'Search any step. Titles starting with <DEPRECATED> or <NYI> are excluded. Inclusive level bounds apply to the quest or to one matching chain start. Unknown levels fail an active bound. Detail ignores list filters except seasonal exclusions.',
         'parameters': [dict(name=k, schema=v, **{'in':'query'}) for k,v in params.items()],
         'responses': {str(code): dict(description=description, content={'application/json': {
             'schema': {'$ref': '#/components/schemas/'+(resource+'Response' if code==200 else 'ErrorResponse')}
@@ -701,7 +702,7 @@ def _quest_schemas():
                 progress=dict(type='string', nullable=True, enum=['not_started','in_progress','completed','unknown',None]))
     quest = ref('QuestEntry')
     schemas = {
-        'QuestEntry': obj(**base, seasonal=dict(type='boolean'), chain_id=optional),
+        'QuestEntry': obj(**base, minimum=optional, recommended=optional, seasonal=dict(type='boolean'), chain_id=optional),
         'QuestPath': obj(**base, starts=array(obj(id=number, minimum=optional, recommended=optional)),
                          completed=optional, untaken=array(number), uncertain=dict(type='boolean'), match=quest, layers=array(array(quest)),
                          unresolved=array(quest), alternatives=array(array(number)),

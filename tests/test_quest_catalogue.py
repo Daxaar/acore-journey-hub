@@ -42,8 +42,28 @@ class CatalogueTests(unittest.TestCase):
                 self.fetch(chains,id=i,hide_seasonal=1)
         self.assertEqual(self.fetch()['total'], 3)
 
+    def test_excluded_titles(self):
+        self.rows[2] = quest(3, prev=2, title=' <nYi> Old')
+        self.rows[3] = quest(4, title='<DEPRECATED> Old')
+        self.assertEqual(self.fetch(False)['total'], 6)
+        self.assertEqual(self.fetch(False, q='Old')['total'], 0)
+        self.assertEqual(self.fetch(id=1)['item']['length'], 2)
+        self.assertIsNone(self.fetch(False, id=5)['item']['chain_id'])
+        with self.assertRaises(LookupError):
+            self.fetch(False, id=3)
+
+    def test_level_ranges(self):
+        self.rows[1] = quest(2, prev=1, min_level=5, level=10)
+        self.rows[6] = quest(6, min_level=0, level=-1)
+        self.assertEqual(self.fetch(False, minimum_from=5, recommended_to=10)['total'], 1)
+        self.assertEqual(self.fetch(False, recommended_to=8)['total'], 6)
+        self.assertEqual(self.fetch(q=2, minimum_to=3, recommended_from=8)['total'], 1)
+        self.assertEqual(self.fetch(q=2, minimum_from=4)['total'], 0)
+        self.assertEqual(self.fetch(id=1, minimum_from=4)['item']['length'], 3)
+
     def test_inputs_and_spec(self):
-        for query in [dict(page=-1),dict(sort='bad'),dict(hide_seasonal='no'),dict(id=0),dict(q='x'*101),dict(extra=1)]:
+        for query in [dict(minimum_from=0), dict(recommended_to=256), dict(minimum_to='bad'),
+                      dict(recommended_from=10, recommended_to=9), dict(page=-1),dict(sort='bad'),dict(hide_seasonal='no'),dict(id=0),dict(q='x'*101),dict(extra=1)]:
             with self.assertRaises(ValueError):
                 self.fetch(**query)
         self.reader.assert_not_called()

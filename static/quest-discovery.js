@@ -3,6 +3,7 @@ window.QuestDiscovery = (() => {
   const view = $('discovery-view'), character = $('discovery-character');
   const progress = $('discovery-progress'), sort = $('discovery-sort'), hide = $('discovery-hide');
   const panel = $('discovery'), content = $('discovery-content'), status = $('discovery-status');
+  const bounds = [...$('level-ranges').querySelectorAll('input')];
   const labels = {completed:'✓ Completed', in_progress:'◐ In progress', not_started:'○ Not started',
     unknown:'? Unknown', alternative:'⊘ Untaken alternative'};
   const kinds = {required:'Required hand-in',active:'Active prerequisite',suggested:'Suggested follow-up',
@@ -26,6 +27,7 @@ window.QuestDiscovery = (() => {
       line.append(badge(item.progress));
       if(item.completed != null) line.append(node('span', item.completed+' handed in'));
     }
+    if(!item.starts) line.append(node('span',levels(item)));
     if(item.starts?.length===1) line.append(node('span',levels(item.starts[0])));
     if(item.starts?.length>1) {
       for(const start of item.starts) line.append(node('span','#'+start.id+' · '+levels(start)));
@@ -126,6 +128,7 @@ window.QuestDiscovery = (() => {
     if(character.value) params.set('name',character.value);
     if(detail) params.set('id',detail.id);
     else {
+      for(const input of bounds) if(input.value) params.set(input.name,input.value);
       params.set('page',page);params.set('q',state.search);params.set('class',state.classId);
       params.set('sort',sort.value);params.set('progress',progress.value);
     }
@@ -168,6 +171,7 @@ window.QuestDiscovery = (() => {
     const all=state.mode==='all', active=all && Boolean(view.value);
     $('discovery-controls').hidden=!all;
     $('discovery-filters').hidden=panel.hidden=!active;
+    $('level-note').hidden=view.value!=='chains';
     $('quest-browser').classList.toggle('discovering',active);
     $('quest-search').placeholder=active?'Title or exact quest ID…':'Title, text or exact quest ID…';
     if(!active) {
@@ -198,7 +202,12 @@ window.QuestDiscovery = (() => {
     if(progress.disabled)progress.value='all';
     page=0;load();
   };
-  for(const control of [progress,sort,hide]) control.onchange=()=>{page=0;detail=null;load();};
+  $('clear-levels').onclick=()=>{
+    for(const input of bounds) input.value='';
+    page=0;detail=null;load();
+  };
+  for(const input of bounds) input.onkeydown=e=>{if(e.key==='Enter') input.blur();};
+  for(const control of [progress,sort,hide,...bounds]) control.onchange=()=>{page=0;detail=null;load();};
   $('discovery-prev').onclick=()=>{page--;load(true);};
   $('discovery-next').onclick=()=>{page++;load(true);};
   return {sync};

@@ -20,11 +20,14 @@ class ChainIndex:
 
     def __init__(self, catalogue):
         nodes = catalogue.nodes
-        evidence = {edge: set(fields) for edge, fields in catalogue.edges.items()}
+        self.excluded = {i for i, q in nodes.items()
+                         if q['title'].lstrip().casefold().startswith(('<deprecated>', '<nyi>'))}
+        evidence = {edge: set(fields) for edge, fields in catalogue.edges.items()
+                    if edge[0] not in self.excluded and edge[1] not in self.excluded}
         parents = defaultdict(set)
         children = defaultdict(set)
         uncertain = set()
-        for (a, b, kind) in catalogue.edges:
+        for a, b, kind in list(evidence):
             if kind != 'required':
                 continue
             if a not in nodes or b not in nodes:
@@ -33,6 +36,8 @@ class ChainIndex:
             group = nodes[a]['exclusive']
             # A negative group requires all members even if only one is named.
             for source in catalogue.groups[group] if group < 0 else (a,):
+                if source in self.excluded:
+                    continue
                 parents[b].add(source)
                 children[source].add(b)
                 evidence.setdefault((source, b, kind), {'ExclusiveGroup'})

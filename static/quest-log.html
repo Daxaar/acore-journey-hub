@@ -51,6 +51,11 @@ Completed history records hand-ins, without historical counters or reward choice
 <label>Character <select id="discovery-character"><option value="">Browse without a character</option></select></label>
 <label>Progress <select id="discovery-progress" disabled><option value="all">All</option><option value="not_started">Not Started</option><option value="in_progress">In Progress</option><option value="completed">Completed</option><option value="incomplete">Incomplete</option></select></label>
 <label>Order <select id="discovery-sort"><option value="title">Title</option><option value="shortest">Shortest first</option><option value="longest">Longest first</option></select></label>
+<div id="level-ranges">
+<div role="group" aria-label="Minimum level">Minimum level <input name="minimum_from" type="number" min="1" max="255" placeholder="From" aria-label="Minimum level from"> <input name="minimum_to" type="number" min="1" max="255" placeholder="To" aria-label="Minimum level to"> </div>
+<div role="group" aria-label="Recommended level">Recommended level <input name="recommended_from" type="number" min="1" max="255" placeholder="From" aria-label="Recommended level from"> <input name="recommended_to" type="number" min="1" max="255" placeholder="To" aria-label="Recommended level to"> </div>
+<button type="button" id="clear-levels" class="subtle-button">Clear levels</button><small id="level-note">Filters apply to chain starts.</small>
+</div>
 <label><input type="checkbox" id="discovery-hide"> Hide seasonal quests and chains</label>
 </div></div>
 <form id="quest-search-form"><label for="quest-search">Search quests</label><input id="quest-search" maxlength="100" type="search" placeholder="Title, text or exact quest ID…">
