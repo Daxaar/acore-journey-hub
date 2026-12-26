@@ -77,14 +77,37 @@
     if(!discovery)selectQuest(n.id,true);
     if(data.truncated)request(n.id,true);
   }
+  const scope=node('select');
+  scope.id='chain-scope';
+  scope.setAttribute('aria-label','Quest chain view');
+  scope.append(new Option('Chain only','chain'),new Option('All connections','all'));
+  scope.hidden=true;
+  summary.after(scope);
+  scope.onchange=()=>{
+    if(!discovery?.members)return;
+    if(scope.value==='chain'&&!discovery.members.has(selectedId))selectedId=discovery.anchor;
+    hideParty();
+    render();
+  };
+  async function chainMembers(id,signal){
+    const response=await fetch('/api/quest-chains?id='+id,{cache:'no-store',signal});
+    if(!response.ok)throw Error('Chain membership unavailable.');
+    const {item}=await response.json();
+    return new Set([...item.layers.flat(),...item.unresolved].map(q=>q.id));
+  }
   function render(resetView=true){
     graph.replaceChildren();$('chain-accessible').replaceChildren();
     if(!data)return;
-    const {positions,width:w,height:h,cycles}=layout(data.nodes,data.edges);width=w;height=h;
+    const members=discovery?.members;
+    const only=members&&scope.value==='chain';
+    const nodes=only?data.nodes.filter(n=>members.has(n.id)):data.nodes;
+    const edges=only?data.edges.filter(e=>members.has(e.source)&&members.has(e.target)):data.edges;
+    const total=only?members.size:data.total;
+    const {positions,width:w,height:h,cycles}=layout(nodes,edges);width=w;height=h;
     graph.style.width=w+'px';graph.style.height=h+'px';
     const canvas=svg('svg',{width:w,height:h,'aria-hidden':'true',class:'chain-edges'});
     const defs=svg('defs',{});for(const kind of ['required','active','suggested','breadcrumb','condition']){const marker=svg('marker',{id:'chain-arrow-'+kind,markerWidth:9,markerHeight:9,refX:7,refY:4,orient:'auto'});marker.append(svg('path',{d:'M0 0L7 4L0 8',fill:'none',stroke:kind==='required'?'#d7bd75':'#9ea79d','stroke-width':1.4}));defs.append(marker);}canvas.append(defs);
-    for(const e of data.edges){
+    for(const e of edges){
       const a=positions.get(e.source),b=positions.get(e.target);if(!a||!b)continue;
       let d;
       if(a.x===b.x&&a.y<b.y)d='M'+(a.x+a.w/2)+' '+(a.y+a.h)+' V'+b.y;
@@ -95,17 +118,18 @@
       if(!['exclusive','group'].includes(e.kind))path.setAttribute('marker-end','url(#chain-arrow-'+e.kind+')');
       const title=svg('title',{});title.textContent=e.kind+' · '+e.provenance.join(', ');path.append(title);canvas.append(path);
     }
-    for(const n of data.nodes){
+    for(const n of nodes){
       if(!n.gate)continue;
       const p=positions.get(n.id);if(!p)continue;
-      const incoming=data.edges.filter(e=>e.target===n.id&&reqKindsForGate.has(e.kind)).map(e=>positions.get(e.source)).filter(Boolean);
+      const incoming=edges.filter(e=>e.target===n.id&&reqKindsForGate.has(e.kind)).map(e=>positions.get(e.source)).filter(Boolean);
       if(incoming.length<2)continue;
       const gx=p.x-34,gy=p.y+p.h/2;
       const marker=svg('g',{});marker.append(svg('rect',{x:gx-16,y:gy-10,width:32,height:20,rx:4,fill:'#2b2c20',stroke:'#d7bd75'}));const text=svg('text',{x:gx,y:gy+4,'text-anchor':'middle',fill:'#f1dfac','font-size':10});text.textContent=n.gate;marker.append(text);canvas.append(marker);
     }
     graph.append(canvas);
-    for(const n of data.nodes){
+    for(const n of nodes){
       const p=positions.get(n.id),button=node('button',null,'chain-node');button.type='button';button.dataset.questId=n.id;button.dataset.chainNode='true';button.style.left=p.x+'px';button.style.top=p.y+'px';button.style.width=p.w+'px';button.style.height=p.h+'px';
+      if(!only&&members?.has(n.id))button.classList.add('chain-member');
       const meta=node('span','#'+n.id+' · Lv '+(n.min_level??'?')+(n.gate?' · '+n.gate:'')+(n.exclusive>0?' · ⊘':'')+(n.repeatable?' · repeat':'')+(n.item_start?' · item':''),'chain-meta');
       button.append(meta,node('strong',n.title,'chain-title'));
       if(n.previous?.length){const gate=n.previous.map(a=>(a.all?'ALL ':'')+a.ids.map(id=>'#'+id).join(' + ') +(a.kind==='active'?' active':' rewarded')).join(' OR ');button.title=gate;}
@@ -115,7 +139,7 @@
       button.append(badges);button.addEventListener('click',()=>choose(n));attachParty(button,false);graph.append(button);
       const accessible=node('button',n.title+' (#'+n.id+') · '+(n.progress||[]).map(rowLabel).join(' | '));accessible.type='button';accessible.dataset.questId=n.id;accessible.dataset.chainNode='true';accessible.onclick=()=>choose(n);attachParty(accessible);$('chain-accessible').append(accessible);
     }
-    summary.textContent=data.nodes.length+(data.truncated?' of '+data.total:'')+' quests';
+    summary.textContent=nodes.length+(nodes.length<total?' of '+total:'')+' quests'+(members&&!only?' · '+members.size+' in chain (gold)':'');
     warning.textContent=[data.truncated?'Large chain: showing up to 200 nearby quests. Select another node to explore its neighbourhood.':null,cycles?'Cyclic relationships grouped in the same layer.':null,data.progression_realm?'Individual Progression restrictions are not fully evaluated.':null,'Saved progress only. Possible next is not guaranteed availability.'].filter(Boolean).join(' ');
     highlight();describeSelection();if(resetView)fit();
   }
@@ -145,6 +169,7 @@
     if(!discovery)return;
     const previous=discovery;
     discovery=null;
+    scope.hidden=true;
     resetGraph();
     hideParty();
     roster.value=previous.roster;
@@ -153,9 +178,11 @@
     layoutButton.hidden=false;
     setLayout(previous.floating,false,false);
   }
-  function showGraph(id,character,trigger){
+  function showGraph(id,character,trigger,chainId){
     dismissGraph();
-    discovery={trigger,floating,roster:roster.value,name:name.value};
+    scope.value="chain";
+    scope.hidden=false;
+    discovery={chainId,anchor:id,trigger,floating,roster:roster.value,name:name.value};
     roster.value=character?'character':watchView?'watch':'group';
     name.value=character;
     name.hidden=apply.hidden=!character;
@@ -199,9 +226,15 @@
     if(roster.value==='character'){const char=name.value.trim();if(!/^[A-Za-z]{2,12}$/.test(char)){warning.textContent='Enter a valid character name.';return;}params.set('name',char);}
     if(force)params.set('refresh','1');
     summary.textContent='Loading quest relationships…';
-    try{const response=await fetch('/api/quest-chain?'+params,{cache:'no-store',signal:controller.signal});const result=await response.json();if(current!==serial||(!discovery&&state.selected!==id))return;if(!response.ok||!result.ok)throw Error(result.error||'Quest chain unavailable.');
+    try{
+      const signal=controller.signal;
+      const [response,members]=await Promise.all([
+        fetch('/api/quest-chain?'+params,{cache:'no-store',signal}),
+        discovery?chainMembers(discovery.chainId,signal):null
+      ]);
+      const result=await response.json();if(current!==serial||(!discovery&&state.selected!==id))return;if(!response.ok||!result.ok)throw Error(result.error||'Quest chain unavailable.');
       data=result.result;known=data.has_chain;selectedId=id;
-      if(discovery){render(resetView);return;}
+      if(discovery){discovery.members=members;render(resetView);return;}
       toggleButton();if(open){panel.hidden=false;setLayout(floating,false,false);render(resetView);}else describeSelection();
     }catch(e){if(current!==serial||e.name==='AbortError')return;known=false;summary.textContent='Quest chain unavailable';warning.textContent=e.message;if(discovery){data=null;render();return;}toggleButton();let b=$('quest-chain-button');if(b){b.hidden=false;b.textContent='Quest Chain unavailable';b.onclick=()=>{b.textContent='Quest Chain';request(id,true,true);};}}
   }

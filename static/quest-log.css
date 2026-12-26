@@ -105,3 +105,6 @@
 .story-links button {text-align:left;white-space:normal;}
 #discovery button:focus-visible,#discovery a:focus-visible {outline:2px solid #ffe269;outline-offset:3px;}
 @media(max-width:600px){.story-row {display:flex;flex-direction:column;align-items:flex-start;}}
+
+.story-actions button[aria-haspopup=dialog] {display:inline-grid;place-items:center;min-width:34px;min-height:34px;padding:5px;}
+#chain-graph .chain-member {border-color:#efd67a;box-shadow:inset 5px 0 #efd67a;}

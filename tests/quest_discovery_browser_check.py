@@ -28,6 +28,20 @@ def check(base, members):
             assert trigger.evaluate('el => document.activeElement === el')
 
         page.select_option('#discovery-view', 'chains')
+        page.fill('#quest-search', '11479')
+        page.press('#quest-search', 'Enter')
+        icon = page.locator('[aria-label="Visualise chain for quest #11479"]')
+        icon.locator('svg').wait_for()
+        icon.click()
+        page.wait_for_selector('.chain-node[data-quest-id="11479"]')
+        assert page.input_value('#chain-scope') == 'chain'
+        assert page.locator('.chain-node').count() == 8
+        page.select_option('#chain-scope', 'all')
+        assert page.locator('.chain-node').count() == 30
+        assert page.locator('.chain-member').count() == 8
+        page.select_option('#chain-scope', 'chain')
+        assert page.locator('#chain-accessible button').count() == 8
+        page.click('#chain-close')
         page.fill('#quest-search', '155')
         page.press('#quest-search', 'Enter')
         check_graph(page.locator('.story-row [aria-haspopup=dialog]').first, 155)
