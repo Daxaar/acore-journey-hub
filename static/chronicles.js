@@ -160,19 +160,10 @@
     for(const key of ['',...keys]){
       const rows=key?cards.filter(a=>groupOf(a)===key):cards;
       if(key==='professions'&&profSubs.length){
-        const wrap=node(nav,'div',null,'nav-group');
-        const parentRow=node(wrap,'div',null,'nav-parent-row');
-        const toggle=node(parentRow,'button',professionsExpanded?'▾':'▸','nav-toggle');
-        toggle.type='button';
-        toggle.setAttribute('aria-expanded',String(professionsExpanded));
-        toggle.setAttribute('aria-label',professionsExpanded?'Collapse Professions':'Expand Professions');
-        toggle.onclick=()=>{
-          professionsExpanded=!professionsExpanded;
-          if(!professionsExpanded&&category==='professions'&&professionId)professionId=0;
-          renderList();
-        };
-        const b=node(parentRow,'button',categories[key],'nav-parent-button');
+        const wrap=node(nav,'div',null,'nav-group'+(professionsExpanded?' is-expanded':''));
+        const b=node(wrap,'button',categories[key],'nav-parent-button'+(professionsExpanded?' is-expanded':''));
         b.type='button';
+        b.setAttribute('aria-expanded',String(professionsExpanded));
         b.setAttribute('aria-pressed',String(category==='professions'&&!professionId));
         node(b,'small',rows.filter(a=>a.player).length+'/'+rows.length);
         b.onclick=()=>{
@@ -209,7 +200,7 @@
       b.type='button';
       b.setAttribute('aria-pressed',String(key===category&&!professionId));
       node(b,'small',rows.filter(a=>a.player).length+'/'+rows.length);
-      b.onclick=()=>{category=key;professionId=0;renderList();nav.querySelector('[aria-pressed="true"]')?.focus();};
+      b.onclick=()=>{category=key;professionId=0;professionsExpanded=false;renderList();nav.querySelector('[aria-pressed="true"]')?.focus();};
     }
     const activeProfName=professionId?profMap.get(professionId):'';
     el('list-title').textContent=category==='professions'&&activeProfName
