@@ -1,6 +1,7 @@
 """Read-only quest and chain resources. Only the world index is shared."""
 
-from quest_log import parameters
+from quest_discovery import ChainIndex, restricted_quests
+from quest_log import parameters, ALLIANCE_RACES, HORDE_RACES
 from mysql_access import DatabaseError, name_filter
 
 LEVEL_FIELDS = ('minimum', 'recommended')
@@ -27,7 +28,7 @@ PATHS = ('/api/quest-catalogue', '/api/quest-chains')
 
 class Catalogue:
     def __init__(self, provider, path, params, allowed=()):
-        if set(params) - LEVEL_PARAMS - {'q', 'class', 'page', 'sort', 'hide_seasonal', 'id', 'name', 'progress'} or any(
+        if set(params) - LEVEL_PARAMS - {'q', 'class', 'page', 'sort', 'hide_seasonal', 'id', 'name', 'progress', 'faction'} or any(
                 len(v) != 1 for v in params.values()):
             raise ValueError('Supply one value per catalogue parameter.')
         query = {k: v[0] for k, v in params.items()}
@@ -47,23 +48,40 @@ class Catalogue:
         self.progress = query.get('progress', 'all')
         if self.progress not in FILTERS or (not name and self.progress != 'all'):
             raise ValueError('Choose a character and a valid progress filter.')
+        self.faction = query.get('faction', 'both')
+        if self.faction not in ('both', 'alliance', 'horde'):
+            raise ValueError('Choose Alliance, Horde or both.')
         if name:
             name_filter('c', [name])
             if name.lower() not in {member.lower() for member in allowed}:
                 raise PermissionError('Choose a saved group member or watched playerbot.')
         self.world = provider.catalogue()
         self.player = Progress(provider.reader, name, self.world) if name else None
-        self.index = self.world.discovery
+        self.blocks = self.world.faction_blocks
+        if self.player and self.player.identity:
+            race, class_id = self.player.identity
+            self.faction = 'alliance' if (1 << (race - 1)) & ALLIANCE_RACES else 'horde'
+            restricted = restricted_quests(self.world, race, class_id)
+        else:
+            restricted = self.blocks.get(self.faction)
+        self.index = ChainIndex(self.world, restricted) if restricted else self.world.discovery
         self.hidden = set(self.index.excluded)
         if query.get('hide_seasonal') == '1':
             self.hidden.update(self.world.seasonal_ids)
             excluded = {self.index.membership.get(i) for i in self.world.seasonal_ids} - {None}
             self.hidden.update(i for i, cid in self.index.membership.items() if cid in excluded)
 
+    def side(self, i):
+        alliance = i not in self.blocks['alliance']
+        horde = i not in self.blocks['horde']
+        if alliance != horde:
+            return 'alliance' if alliance else 'horde'
+        return None
+
     def quest(self, i):
         q = self.world.nodes[i]
         cid = self.index.membership.get(i)
-        return dict(id=i, title=q['title'], chain_id=cid,
+        return dict(id=i, title=q['title'], quest_side=self.side(i), chain_id=cid,
                     minimum=q['min_level'] if q['min_level'] and q['min_level'] > 0 else None,
                     recommended=q['level'] if q['level'] and q['level'] > 0 else None,
                     progress=self.player.state(i) if self.player else None,
@@ -73,10 +91,11 @@ class Catalogue:
     def chain(self, cid, detail=False):
         c = self.index.chains[cid]
         first = c['starts'][0]['id'] if c['starts'] else cid
-        result = dict(id=cid, title=self.world.nodes[first]['title'], length=c['length'],
+        sides = {self.side(start['id']) for start in c['starts']}
+        result = dict(id=cid, quest_side=sides.pop() if len(sides) == 1 else None, title=self.world.nodes[first]['title'], length=c['length'],
                       starts=c['starts'], uncertain=c['uncertain'])
         if self.player:
-            result.update(self.player.summary(c))
+            result.update(self.player.summary(c, self.index.parents))
         if detail:
             result.update(layers=[[self.quest(i) for i in layer] for layer in c['layers']],
                           unresolved=[self.quest(i) for i in c['unresolved']],
@@ -106,7 +125,7 @@ class Catalogue:
             else:
                 item = self.quest(i)
                 edges = self.index.links_by_quest.get(i, ())
-            return dict(history_available=self.player.known if self.player else None,
+            return dict(faction=self.faction, history_available=self.player.known if self.player else None,
                         item=item, links=self.links(edges))
 
         matches = {}
@@ -152,7 +171,7 @@ class Catalogue:
 
         items.sort(key=sort_key)
         offset = PAGE_SIZE * self.page
-        return dict(history_available=self.player.known if self.player else None, total=len(items), page=self.page, page_size=PAGE_SIZE,
+        return dict(faction=self.faction, history_available=self.player.known if self.player else None, total=len(items), page=self.page, page_size=PAGE_SIZE,
                     items=items[offset:offset+PAGE_SIZE])
 
 
@@ -162,7 +181,7 @@ class Progress:
     def __init__(self, reader, name, world):
         selected = name_filter('c', [name])
         sql = f"""
-SELECT JSON_ARRAY('character',c.guid) FROM acore_characters.characters c WHERE {selected};
+SELECT JSON_ARRAY('character',c.guid,c.race,c.class) FROM acore_characters.characters c WHERE {selected};
 SELECT JSON_ARRAY('status',s.quest,s.status) FROM acore_characters.characters c
  JOIN acore_characters.character_queststatus s ON s.guid=c.guid WHERE {selected};
 SELECT JSON_ARRAY('reward',r.quest,r.active) FROM acore_characters.characters c
@@ -175,7 +194,15 @@ SELECT JSON_ARRAY('reward',r.quest,r.active) FROM acore_characters.characters c
             rows = reader(sql)
         except DatabaseError:
             rows = []
-        self.known = sum(row[0] == 'character' for row in rows) == 1
+        characters = [row for row in rows if row[0] == 'character']
+        self.known = len(characters) == 1 and len(characters[0]) == 4
+        self.identity = characters[0][2:4] if self.known else None
+        if self.identity:
+            race, class_id = self.identity
+            if not (1 <= race <= 11 and (1 << (race - 1)) & (ALLIANCE_RACES | HORDE_RACES)
+                    and 1 <= class_id <= 32):
+                self.known = False
+                self.identity = None
         for row in rows:
             if row[0] == 'status':
                 self.active[row[1]] = row[2]
@@ -197,7 +224,7 @@ SELECT JSON_ARRAY('reward',r.quest,r.active) FROM acore_characters.characters c
             return 'unknown'
         return 'not_started'
 
-    def summary(self, chain):
+    def summary(self, chain, parents):
         ids = {i for layer in chain['layers'] for i in layer} | set(chain['unresolved'])
         states = {i:self.state(i) for i in ids}
         completed = {i for i,s in states.items() if s == 'completed'}
@@ -212,7 +239,6 @@ SELECT JSON_ARRAY('reward',r.quest,r.active) FROM acore_characters.characters c
                 continue
             if completed.intersection(choices):
                 alternatives.update(i for i in choices if states[i] == 'not_started')
-        parents = self.world.discovery.parents
         changed = True
         while changed:
             changed = False

@@ -183,7 +183,7 @@ class OpenApiAndHttpTests(unittest.TestCase):
 
         # Verify Quest discovery OpenAPI parameter descriptions, examples, and response schemas
         expected_quest_params = {
-            'name', 'minimum_from', 'minimum_to', 'recommended_from', 'recommended_to',
+            'name', 'faction', 'minimum_from', 'minimum_to', 'recommended_from', 'recommended_to',
             'progress', 'q', 'id', 'class', 'page', 'sort', 'hide_seasonal',
         }
         for route in ('/api/quest-catalogue', '/api/quest-chains'):
@@ -198,6 +198,7 @@ class OpenApiAndHttpTests(unittest.TestCase):
             self.assertEqual(len(variants), 2)
             for variant in variants:
                 self.assertIn('history_available', variant['properties'])
+                self.assertIn('faction', variant['properties'])
 
         # Verify zero-CDN and CSP safety (no external URLs or inline scripts/styles)
         root = Path(__file__).resolve().parents[1]
@@ -374,9 +375,9 @@ class OpenApiAndHttpTests(unittest.TestCase):
                 raise DatabaseError('Character DB offline')
             # Aster (group member) completed 65; Galen (watched bot) has 65 failed active (status=5)
             if '4173746572' in sql:
-                return [['character', 1], ['reward', 65, 1]]
+                return [['character', 1, 1, 1], ['reward', 65, 1]]
             if '47616c656e' in sql:
-                return [['character', 2], ['status', 65, 5]]
+                return [['character', 2, 2, 1], ['status', 65, 5]]
             return []
 
         quest_provider = QuestChainProvider(reader)
@@ -402,11 +403,13 @@ class OpenApiAndHttpTests(unittest.TestCase):
                 # 200 for saved group member (Aster) and watched bot (Galen)
                 aster_detail = json.load(urlopen(base + '/api/quest-chains?id=65&name=Aster'))
                 self.assertTrue(aster_detail['history_available'])
+                self.assertEqual(aster_detail['faction'], 'alliance')
                 self.assertEqual(aster_detail['item']['progress'], 'in_progress')
                 self.assertEqual(aster_detail['item']['completed'], 1)
 
                 galen_detail = json.load(urlopen(base + '/api/quest-catalogue?id=65&name=Galen'))
                 self.assertTrue(galen_detail['history_available'])
+                self.assertEqual(galen_detail['faction'], 'horde')
                 self.assertEqual(galen_detail['item']['progress'], 'in_progress')
 
                 # 200 with history_available=False on DB error during progress read (list + detail)

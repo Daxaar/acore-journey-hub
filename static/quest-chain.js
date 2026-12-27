@@ -90,7 +90,10 @@
     render();
   };
   async function chainMembers(id,signal){
-    const response=await fetch('/api/quest-chains?id='+id,{cache:'no-store',signal});
+    const params=new URLSearchParams({id});
+    if(discovery.character)params.set('name',discovery.character);
+    else if(discovery.faction)params.set('faction',discovery.faction);
+    const response=await fetch('/api/quest-chains?'+params,{cache:'no-store',signal});
     if(!response.ok)throw Error('Chain membership unavailable.');
     const {item}=await response.json();
     return new Set([...item.layers.flat(),...item.unresolved].map(q=>q.id));
@@ -178,11 +181,11 @@
     layoutButton.hidden=false;
     setLayout(previous.floating,false,false);
   }
-  function showGraph(id,character,trigger,chainId){
+  function showGraph(id,character,trigger,chainId,faction){
     dismissGraph();
     scope.value="chain";
     scope.hidden=false;
-    discovery={chainId,anchor:id,trigger,floating,roster:roster.value,name:name.value};
+    discovery={chainId,character,faction,anchor:id,trigger,floating,roster:roster.value,name:name.value};
     roster.value=character?'character':watchView?'watch':'group';
     name.value=character;
     name.hidden=apply.hidden=!character;

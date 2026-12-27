@@ -72,7 +72,15 @@ but do not establish a required hand-in. Pass `hide_seasonal=1` on every request
 to exclude seasonal quests and mixed chains, including links into them.
 
 Add `name` for a saved group member or watched bot on this Hub. Other names
-return 403. Use `progress=all|not_started|in_progress|completed|incomplete`.
+return 403. With a character, all progress filters and detail requests exclude
+incompatible faction, race and class restrictions and unreachable follow-ups.
+Use the same name for chain links and detail because the lowest visible ID can
+change. Level, reputation and other temporary requirements may still apply.
+Without a character, `faction=both` (default), `alliance` or `horde` includes
+shared quests. A known character overrides this parameter. Responses include
+the effective `faction` and nullable `quest_side` for quests and chain starts.
+Repeat the same faction on detail requests.
+Use `progress=all|not_started|in_progress|completed|incomplete`.
 Incomplete includes known unstarted and partial progress. Missing history
 returns unknown in All and `history_available=false` on both list and detail responses. A ready quest
 remains in progress until hand-in. The chain's completed count excludes untaken

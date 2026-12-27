@@ -24,6 +24,51 @@ class CatalogueTests(unittest.TestCase):
         return Catalogue(self.provider, PATHS[int(chains)], {k:[str(v)] for k,v in kwargs.items()},
                          ['Amber', 'Blue']).get()
 
+    def test_faction_routes_and_character_filters(self):
+        self.rows = [quest(1, race_mask=2, next=3, exclusive=5),
+                     quest(2, race_mask=1, next=3, exclusive=5), quest(3),
+                     quest(4, prev=1), quest(5, prev=4), quest(6, class_mask=2),
+                     quest(7, race_mask=4), quest(8, reward_next=1)]
+        def read(sql):
+            if 'quest_template' in sql:
+                return self.rows
+            race = 1 if '416d626572' in sql else 2
+            return [['character',1,race,1], ['reward',1,1], ['reward',2,1], ['status',3,3]]
+        self.reader.side_effect = read
+        self.assertEqual(self.fetch(False)['total'],8)
+        self.assertEqual(self.fetch(False,id=5)['item']['quest_side'],'horde')
+        self.assertIsNone(self.fetch(False,id=3)['item']['quest_side'])
+        self.assertEqual(self.fetch(False,faction='alliance')['total'],5)
+        self.assertEqual(self.fetch(False,faction='horde')['total'],6)
+        for state, ids in [('all',[2,3,8]), ('completed',[2]), ('not_started',[8]),
+                           ('in_progress',[3]), ('incomplete',[3,8])]:
+            result = self.fetch(False,name='Amber',progress=state,faction='horde')
+            self.assertEqual(result['faction'],'alliance')
+            self.assertEqual([q['id'] for q in result['items']],ids)
+        self.assertEqual(self.fetch(name='Amber',q=1)['total'],0)
+        self.assertEqual(self.fetch(False,name='Blue',q=5)['total'],1)
+        self.assertEqual(self.fetch(False,name='Blue')['faction'],'horde')
+        with self.assertRaises(LookupError):
+            self.fetch(False,name='Amber',id=4)
+        self.assertFalse(self.fetch(False,name='Amber',id=8)['links'])
+        chain = self.fetch(name='Amber',id=2)['item']
+        self.assertEqual((chain['length'],chain['completed'],chain['quest_side']),(2,1,'alliance'))
+        self.assertEqual(self.fetch(False)['total'],8)
+        with self.assertRaises(ValueError):
+            self.fetch(faction='invalid')
+        for path in PATHS:
+            params=build_spec()['paths'][path]['get']['parameters']
+            self.assertEqual(next(p for p in params if p['name']=='faction')['schema']['default'],'both')
+
+    def test_conditions_and_required_group(self):
+        self.rows[:] = [quest(1,exclusive=-1),quest(2,exclusive=-1,race_mask=2),
+                     quest(3,prev=1),quest(4),quest(5),
+                     ['condition',4,0,6,0,67,0,0,0,0],
+                     ['condition',5,0,6,0,67,0,0,0,0],
+                     ['condition',5,1,16,0,1,0,0,0,0]]
+        self.assertEqual([q['id'] for q in self.fetch(False,faction='alliance')['items']],[1,5])
+        self.assertEqual(self.fetch(False,id=4)['item']['quest_side'],'horde')
+
     def test_minimum_sort(self):
         self.rows[0] = quest(1, min_level=10)
         self.rows[3] = quest(4, min_level=0)
@@ -97,8 +142,8 @@ class CatalogueTests(unittest.TestCase):
             if 'quest_template' in sql:
                 return self.rows
             if '416d626572' in sql:
-                return [['character',1],['reward',1,1],['status',2,1],['reward',4,0]]
-            return [['character',2],['reward',1,1],['reward',2,1],['reward',3,1]]
+                return [['character',1,1,1],['reward',1,1],['status',2,1],['reward',4,0]]
+            return [['character',2,2,1],['reward',1,1],['reward',2,1],['reward',3,1]]
         self.reader.side_effect = read
         self.assertEqual(self.fetch(name='Amber',id=1)['item']['completed'],1)
         self.assertEqual(self.fetch(name='Blue',id=1)['item']['completed'],3)
@@ -120,7 +165,7 @@ class CatalogueTests(unittest.TestCase):
         self.rows = [quest(1),quest(2,prev=1,exclusive=2),quest(3,prev=1,exclusive=2),
                      quest(4,exclusive=-4,next=6),quest(5,exclusive=-4,next=6),quest(6)]
         self.reader.side_effect=lambda sql:self.rows if 'quest_template' in sql else [
-            ['character',1], *[['reward',i,1] for i in [1,2,4,6]]]
+            ['character',1,1,1], *[['reward',i,1] for i in [1,2,4,6]]]
         item=self.fetch(name='Amber',id=1)['item']
         self.assertEqual((item['progress'],item['completed'],item['length'],item['untaken']),
                          ('completed',2,3,[3]))
@@ -129,12 +174,12 @@ class CatalogueTests(unittest.TestCase):
     def test_paging_and_realm_isolation(self):
         self.rows = [quest(i) for i in range(1, 81)]
         self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
-            ['character', 1], *[['reward', i, 1] for i in range(2, 81, 2)]]
+            ['character', 1, 1, 1], *[['reward', i, 1] for i in range(2, 81, 2)]]
         page = self.fetch(False, name='Amber', progress='completed', page=1)
         self.assertEqual((page['total'], len(page['items'])), (40, 10))
         self.assertTrue(all(item['id'] % 2 == 0 for item in page['items']))
         other = QuestChainProvider(lambda sql: [quest(2, title='Other')] if 'quest_template' in sql
-                                   else [['character', 1]])
+                                   else [['character', 1, 1, 1]])
         data = Catalogue(other, PATHS[0], {'name':['Amber'],'id':['2']}, ['Amber']).get()['item']
         self.assertEqual((data['title'], data['progress']), ('Other', 'not_started'))
         self.assertEqual(self.fetch(False, name='Amber', id=2)['item']['progress'], 'completed')
@@ -143,7 +188,7 @@ class CatalogueTests(unittest.TestCase):
         self.rows = [quest(1, reward_next=2), quest(2, prev=1, exclusive=2, special=1),
                      quest(3, prev=1, exclusive=2, special=1)]
         self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
-            ['character',1], ['reward',1,1], ['reward',2,1]]
+            ['character',1,1,1], ['reward',1,1], ['reward',2,1]]
         detail = self.fetch(name='Amber', id=1)
         self.assertEqual(detail['item']['progress'], 'unknown')
         self.assertFalse(any(e['kind']=='suggested' for e in detail['links']))
@@ -157,7 +202,7 @@ class CatalogueTests(unittest.TestCase):
         self.rows = [quest(1), quest(2, prev=1, exclusive=2), quest(3, prev=1, exclusive=2),
                      quest(20, prev=2), quest(30, prev=3), quest(300, prev=30)]
         self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
-            ['character', 1], ['reward', 1, 1], ['reward', 2, 1], ['reward', 20, 1]]
+            ['character', 1, 1, 1], ['reward', 1, 1], ['reward', 2, 1], ['reward', 20, 1]]
         item = self.fetch(name='Amber', id=1)['item']
         self.assertEqual((item['progress'], item['completed'], item['length'], item['untaken']),
                          ('completed', 3, 6, [3, 30, 300]))
@@ -167,12 +212,12 @@ class CatalogueTests(unittest.TestCase):
                      quest(3, prev=1, exclusive=2, next=4), quest(4)]
         self.provider = QuestChainProvider(self.reader)
         self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
-            ['character', 1], ['reward', 1, 1], ['reward', 2, 1]]
+            ['character', 1, 1, 1], ['reward', 1, 1], ['reward', 2, 1]]
         partial = self.fetch(name='Amber', id=1)['item']
         self.assertEqual((partial['progress'], partial['completed'], partial['untaken']),
                          ('in_progress', 2, [3]))
         self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
-            ['character', 1], ['reward', 1, 1], ['reward', 2, 1], ['reward', 4, 1]]
+            ['character', 1, 1, 1], ['reward', 1, 1], ['reward', 2, 1], ['reward', 4, 1]]
         done = self.fetch(name='Amber', id=1)['item']
         self.assertEqual((done['progress'], done['completed'], done['untaken']),
                          ('completed', 3, [3]))
@@ -180,7 +225,7 @@ class CatalogueTests(unittest.TestCase):
     def test_failed_active_and_unknown_status_codes(self):
         self.rows = [quest(1), quest(2, prev=1), quest(3), quest(4, prev=3)]
         self.reader.side_effect = lambda sql: self.rows if 'quest_template' in sql else [
-            ['character', 1], ['status', 1, 5], ['status', 3, 2]]
+            ['character', 1, 1, 1], ['status', 1, 5], ['status', 3, 2]]
         self.assertEqual(self.fetch(False, name='Amber', id=1)['item']['progress'], 'in_progress')
         self.assertEqual(self.fetch(name='Amber', id=1)['item']['progress'], 'in_progress')
         self.assertEqual([x['id'] for x in self.fetch(name='Amber', progress='in_progress')['items']], [1])

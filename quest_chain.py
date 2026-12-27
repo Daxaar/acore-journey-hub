@@ -8,7 +8,8 @@ import time
 
 from connection import mysql_command, database_sql, database_environment
 from mysql_access import DatabaseError, name_filter
-from quest_discovery import ChainIndex
+from quest_discovery import ChainIndex, restricted_quests
+from quest_log import ALLIANCE_RACES, HORDE_RACES
 
 MAX_NODES = 200
 MAX_CATALOGUE = 30000
@@ -115,6 +116,13 @@ class RelationshipIndex:
                 if kind in QUEST_CONDITIONS and val>0:
                     self.link(val,target,'condition','Condition '+str(kind))
         self.progression=any(66000<=k<=66030 for k in self.nodes)
+
+    @cached_property
+    def faction_blocks(self):
+        """Exclude a quest only when every playable race on that side is blocked."""
+        return {side: set.intersection(*(restricted_quests(self, race, None)
+                                         for race in range(1, 12) if mask & (1 << (race - 1))))
+                for side, mask in [('alliance', ALLIANCE_RACES), ('horde', HORDE_RACES)]}
 
     @cached_property
     def discovery(self):

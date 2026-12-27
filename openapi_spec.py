@@ -930,8 +930,10 @@ def build_spec(server_url=None, version=None):
 def _quest_paths():
     from quest_catalogue import PATHS, SORTS, FILTERS
     params = [
-        ('name', 'Saved group member or watched playerbot name for character progress.', 'Amber',
+        ('name', 'Saved group member or watched playerbot. Filters quests and chain steps by faction, race, class and mandatory prerequisites across all progress states. Temporary requirements such as level do not limit eligibility. Repeat name on detail requests. Missing history falls back to the faction filter.', 'Amber',
          dict(type='string', pattern='^[A-Za-z]{2,12}$')),
+        ('faction', 'Include shared quests and quests for this faction. A known character overrides this choice.', 'both',
+         dict(type='string', enum=['both','alliance','horde'], default='both')),
         ('minimum_from', 'Inclusive lower bound on minimum required level (1-255).', 10,
          dict(type='integer', minimum=1, maximum=255)),
         ('minimum_to', 'Inclusive upper bound on minimum required level (1-255).', 20,
@@ -958,7 +960,7 @@ def _quest_paths():
     return {path: {'get': {
         'tags': ['Quests'], 'operationId': 'get'+resource,
         'summary': 'Browse '+label+' or fetch one by ID',
-        'description': 'Search any step. Titles starting with <DEPRECATED> or <NYI>, or containing <UNUSED> or <TXT>, are excluded. Inclusive level bounds apply to the quest or to one matching chain start. Unknown levels fail an active bound. Sorting by minimum orders quests or their lowest matching chain start by ascending minimum level, unknown last, then title and ID. Detail ignores list filters except seasonal exclusions.',
+        'description': 'Search any step. Titles starting with <DEPRECATED> or <NYI>, or containing <UNUSED> or <TXT>, are excluded. Inclusive level bounds apply to the quest or to one matching chain start. Unknown levels fail an active bound. Sorting by minimum orders quests or their lowest matching chain start by ascending minimum level, unknown last, then title and ID. Detail retains character eligibility and seasonal exclusions. Chain IDs refer to the filtered catalogue.',
         'parameters': [dict(name=k, description=desc, example=ex, schema=schema, **{'in':'query'})
                        for k,desc,ex,schema in params],
         'responses': {str(code): dict(description=description, content={'application/json': {
@@ -978,7 +980,9 @@ def _quest_schemas():
     number = dict(type='integer')
     optional = dict(type='integer', nullable=True)
     string = dict(type='string')
+    faction = dict(type='string', enum=['both','alliance','horde'])
     base = dict(id=number, title=string, length=number,
+                quest_side=dict(type='string', nullable=True, enum=['alliance','horde',None]),
                 progress=dict(type='string', nullable=True, enum=['not_started','in_progress','completed','unknown',None]))
     quest = ref('QuestEntry')
     schemas = {
@@ -991,7 +995,7 @@ def _quest_schemas():
                          source_chain=optional, target_chain=optional, kind=string, evidence=array(string)),
     }
     for name,entry in [('QuestCatalogue',quest), ('QuestChains',ref('QuestPath'))]:
-        page = obj(history_available=dict(type='boolean', nullable=True), items=array(entry), page=number, page_size=number, total=number)
-        detail = obj(history_available=dict(type='boolean', nullable=True), item=entry, links=array(ref('QuestLink')))
+        page = obj(faction=faction, history_available=dict(type='boolean', nullable=True), items=array(entry), page=number, page_size=number, total=number)
+        detail = obj(faction=faction, history_available=dict(type='boolean', nullable=True), item=entry, links=array(ref('QuestLink')))
         schemas[name+'Response'] = {'oneOf':[dict(page, required=['items']),dict(detail, required=['item'])]}
     return schemas

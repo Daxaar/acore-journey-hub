@@ -1,5 +1,6 @@
-"""Character-independent quest paths derived from one realm catalogue."""
+"""Quest paths derived from one realm catalogue."""
 from collections import defaultdict
+from quest_log import ALLIANCE_RACES, HORDE_RACES
 
 
 def _excluded_title(title):
@@ -20,13 +21,55 @@ def _start(node):
     return dict(id=node['id'], minimum=level('min_level'), recommended=level('level'))
 
 
+def restricted_quests(world, race, class_id):
+    """Exclude only permanent mismatches, including impossible prerequisite routes."""
+    race_bit, class_bit = 1 << (race - 1), 1 << (class_id - 1) if class_id else None
+    blocked = {i for i, q in world.nodes.items()
+               if (q['race_mask'] and not q['race_mask'] & race_bit)
+               or (class_bit and q['class_mask'] and not q['class_mask'] & class_bit)}
+
+    # Within an ElseGroup all conditions must pass. Unknown checks leave a path open.
+    team = 469 if race_bit & ALLIANCE_RACES else 67 if race_bit & HORDE_RACES else None
+    for i, clauses in world.conditions.items():
+        failed = set()
+        for group, kind, target, value, _, _, negative, script in clauses:
+            if target or script:
+                continue
+            if kind == 6 and team is not None:
+                matches = team == value
+            elif kind == 16 or (kind == 15 and class_bit):
+                matches = bool(value & (class_bit if kind == 15 else race_bit))
+            else:
+                continue
+            if matches == bool(negative):
+                failed.add(group)
+        if clauses and all(row[0] in failed for row in clauses):
+            blocked.add(i)
+
+    def impossible(previous):
+        source = abs(previous)
+        group = world.nodes.get(source, {}).get('exclusive', 0)
+        if group < 0 and previous > 0:
+            return any(member in blocked for member in world.groups[group])
+        return source in blocked
+
+    # Multiple inbound paths are alternatives. Never infer a gate from a suggested link.
+    while True:
+        added = {i for i, paths in world.prev.items()
+                 if i not in blocked and paths and all(map(impossible, paths))}
+        if not added:
+            return blocked
+        blocked.update(added)
+
+
 class ChainIndex:
     """Partition confirmed paths, retaining cross-path evidence for navigation."""
 
-    def __init__(self, catalogue):
+    def __init__(self, catalogue, restricted=()):
         nodes = catalogue.nodes
         self.excluded = {i for i, q in nodes.items()
                          if _excluded_title(q['title'])}
+        self.excluded.update(restricted)
         evidence = {edge: set(fields) for edge, fields in catalogue.edges.items()
                     if edge[0] not in self.excluded and edge[1] not in self.excluded}
         parents = defaultdict(set)

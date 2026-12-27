@@ -49,6 +49,7 @@ Completed history records hand-ins, without historical counters or reward choice
 <option value="">World search</option><option value="quests">Quest progress</option><option value="chains">Quest chains</option></select></label>
 <div id="discovery-filters" hidden>
 <label>Character <select id="discovery-character"><option value="">Browse without a character</option></select></label>
+<label>Faction <select id="discovery-faction"><option value="both">Both</option><option value="alliance">Alliance</option><option value="horde">Horde</option></select></label>
 <label>Progress <select id="discovery-progress" disabled><option value="all">All</option><option value="not_started">Not Started</option><option value="in_progress">In Progress</option><option value="completed">Completed</option><option value="incomplete">Incomplete</option></select></label>
 <label>Order <select id="discovery-sort"><option value="title">Title</option><option value="minimum">Minimum level</option><option value="shortest">Shortest first</option><option value="longest">Longest first</option></select></label>
 <div id="level-ranges">
@@ -61,7 +62,7 @@ Completed history records hand-ins, without historical counters or reward choice
 <form id="quest-search-form"><label for="quest-search">Search quests</label><input id="quest-search" maxlength="100" type="search" placeholder="Title, text or exact quest ID…">
 <label for="quest-class">Class</label><select id="quest-class" aria-describedby="quest-class-note"><option value="0">All classes</option><option value="1">Warrior</option><option value="2">Paladin</option><option value="3">Hunter</option><option value="4">Rogue</option><option value="5">Priest</option><option value="6">Death Knight</option><option value="7">Shaman</option><option value="8">Mage</option><option value="9">Warlock</option><option value="11">Druid</option></select>
 <button class="subtle-button">Search</button><button id="quest-search-clear" type="button" class="subtle-button">Clear</button></form>
-<p id="quest-class-note" class="quest-class-note">Selecting a class shows only quests restricted to that class. All classes shows the full catalogue.</p>
+<p id="quest-class-note" class="quest-class-note">Selecting a class shows only quests restricted to that class. All classes removes the class filter.</p>
 <p id="quest-context" role="status"></p></section>
 <div id="quest-error" role="alert" class="error-banner" hidden></div>
 <section id="quest-browser" class="quest-window" role="tabpanel" aria-labelledby="mode-active">

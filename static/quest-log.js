@@ -152,10 +152,7 @@ function renderList() {
     const button=node('button',null,`quest-entry ${q.state}`);button.type='button';button.dataset.questId=q.id;
     button.setAttribute('aria-pressed',String(state.selected===q.id));
     const title=node('span',null,'quest-entry-title'),text=node('span',q.title,'quest-entry-text');title.append(text);
-    if(q.quest_side==='horde'||q.quest_side==='alliance') {
-      const badge=node('img',null,'quest-faction-icon');badge.src='/quest-'+q.quest_side+'.svg';
-      badge.alt=q.quest_side==='horde'?'Horde only':'Alliance only';badge.title=badge.alt;badge.width=17;badge.height=20;title.append(badge);
-    }
+    appendQuestFaction(title,q.quest_side);
     if(q.state==='ready')title.append(document.createTextNode(' ✓'));
     button.append(title,node('small',q.state==='ready'?'(Complete)':q.state==='completed'?'✓ Handed in':q.state==='failed'?'Failed':`Level ${q.level===-1?'scaling':q.level ?? '?'}`));
     button.addEventListener('click',()=>selectQuest(q.id));const row=node('div',null,'game-record-row'),external=wowheadLink('↗','quest',q.id);external.setAttribute('aria-label','View '+q.title+' on Wowhead');row.append(button,external);group.append(row);
@@ -341,6 +338,12 @@ $('quest-character').addEventListener('input',()=>{
     $('quest-character-options').replaceChildren(...(data.characters||[]).map(row=>{const n=node('option');n.value=row[0];return n;}));
   }catch{/* Names can be entered without suggestions. */}},250);
 });
+function appendQuestFaction(title,side) {
+    if(side==='horde'||side==='alliance') {
+      const badge=node('img',null,'quest-faction-icon');badge.src='/quest-'+side+'.svg';
+      badge.alt=side==='horde'?'Horde only':'Alliance only';badge.title=badge.alt;badge.width=17;badge.height=20;title.append(badge);
+    }
+}
 function selectedGroup() {
   return groupConfig?.groups.find(group=>group.id===groupConfig.selected);
 }
