@@ -247,5 +247,85 @@ class ChronicleReadTelemetryTests(unittest.TestCase):
             {'id': 202, 'name': 'Engineering'},
         ])
 
+    def test_dungeon_and_raid_subcategories_by_expansion_and_type(self):
+        import chronicles
+        sql = chronicles.snapshot_sql('Wix', 2)
+        self.assertIn("'instance_meta'", sql)
+        self.assertIn("'boss_instance_meta'", sql)
+        rows = [
+            dict(kind='character', guid=1, name='Wix', realm=2, zone=33, level=80, totalKills=0, running=True),
+            dict(kind='instance_meta', map_id=36, difficulty=0, wing_id=0, expansion=0, instance_type=1),
+            dict(kind='instance_meta', map_id=409, difficulty=0, wing_id=0, expansion=0, instance_type=2),
+            dict(kind='instance_meta', map_id=542, difficulty=1, wing_id=0, expansion=1, instance_type=1),
+            dict(kind='instance_meta', map_id=533, difficulty=0, wing_id=0, expansion=2, instance_type=2),
+            dict(kind='instance_meta', map_id=603, difficulty=0, wing_id=0, expansion=2, instance_type=2),
+            dict(kind='boss_instance_meta', credit_entry=639, expansion=0, instance_type=1),
+            dict(kind='boss_instance_meta', credit_entry=999, expansion=0, instance_type=2),
+            dict(kind='boss_instance_meta', credit_entry=999, expansion=2, instance_type=2),
+            dict(kind='card', id=5, rule_kind='boss', event_filter='', group_id=0,
+                 type='boss', title='The Defias Kingpin', text='Defeat Edwin VanCleef.',
+                 icon='INV_Misc_Bandana_03', goal=1, target=639, minutes=0, points=10, amount=1,
+                 player='2026-12-20 09:00:00', assisted=None, credited=10, available=1, retired=False),
+            dict(kind='card', id=6, rule_kind='boss', event_filter='', group_id=0,
+                 type='boss', title='Ambiguous Boss', text='Appears in Classic and WotLK raids.',
+                 icon='INV_Misc_Bandana_03', goal=1, target=999, minutes=0, points=10, amount=0,
+                 player=None, assisted=None, credited=0, available=1, retired=False),
+            dict(kind='card', id=177, rule_kind='instance_clear', event_filter='36,0,0,0,5,0,0,0,0,0', group_id=0,
+                 type='boss', title='Deadmines Clear', text='Clear Deadmines.',
+                 icon='INV_Misc_Pick_02', goal=1, target=0, minutes=0, points=15, amount=0,
+                 player=None, assisted=None, credited=0, available=1, retired=False),
+            dict(kind='card', id=198, rule_kind='instance_clear', event_filter='409,0,0,0,10,1503,60,60,0,0', group_id=5,
+                 type='boss', title='The Floor Is Lava', text='Clear Molten Core.',
+                 icon='Spell_Fire_LavaSpawn', goal=1, target=0, minutes=0, points=50, amount=0,
+                 player=None, assisted=None, credited=0, available=1, retired=False),
+            dict(kind='card', id=201, rule_kind='instance_clear', event_filter='542,1,0,1,5,256,70,70,0,0', group_id=4,
+                 type='boss', title='Demonic Standards', text='Clear Blood Furnace.',
+                 icon='Spell_Shadow_Metamorphosis', goal=1, target=0, minutes=0, points=30, amount=0,
+                 player=None, assisted=None, credited=0, available=1, retired=False),
+            dict(kind='card', id=223, rule_kind='instance_clear', event_filter='533,0,0,0,5,0,80,80,0,0', group_id=7,
+                 type='boss', title='Downsized Apocalypse', text='Clear Naxxramas.',
+                 icon='INV_Misc_Bone_01', goal=1, target=0, minutes=0, points=50, amount=1,
+                 player='2026-12-27 10:00:00', assisted=None, credited=50, available=1, retired=False),
+            dict(kind='card', id=225, rule_kind='instance_clear', event_filter='603,0,0,0,7,0,80,80,0,0;757', group_id=7,
+                 type='boss', title='Disagreement with the Universe', text='Defeat Algalon.',
+                 icon='Spell_Arcane_StarFire', goal=1, target=0, minutes=0, points=75, amount=0,
+                 player=None, assisted=None, credited=0, available=1, retired=False),
+            dict(kind='card', id=238, rule_kind='meta', event_filter='223,225', group_id=7,
+                 type='boss', title='Questionable Glory', text='Complete WotLK raid challenges.',
+                 icon='INV_Helmet_01', goal=2, target=3, minutes=0, points=100, amount=1,
+                 player=None, assisted=None, credited=0, available=1, retired=False),
+            dict(kind='card', id=239, rule_kind='meta', event_filter='177,201', group_id=1,
+                 type='boss', title='Cross-Expansion Expedition', text='Clear Classic and TBC dungeons.',
+                 icon='INV_Misc_Book_09', goal=2, target=3, minutes=0, points=50, amount=0,
+                 player=None, assisted=None, credited=0, available=1, retired=False),
+            dict(kind='card', id=240, rule_kind='meta', event_filter='177,198', group_id=0,
+                 type='boss', title='Classic All-Rounder', text='Clear a Classic dungeon and Classic raid.',
+                 icon='INV_Misc_Book_09', goal=2, target=3, minutes=0, points=50, amount=0,
+                 player=None, assisted=None, credited=0, available=1, retired=False),
+            dict(kind='card', id=241, rule_kind='instance_clear', event_filter='533,0,0,0,10,0,80,80,0,0', group_id=0,
+                 type='boss', title='Retired Naxx', text='Old Naxx challenge.',
+                 icon='INV_Misc_Bone_01', goal=1, target=0, minutes=0, points=10, amount=1,
+                 player='2026-12-21 10:00:00', assisted=None, credited=10, available=0, retired=True),
+        ]
+        board = chronicles.board_rows(rows, 2)
+        by_id = {c['id']: c for c in board['cards']}
+        self.assertEqual((by_id[5]['instance_group_id'], by_id[5]['instance_group_name']), (1, 'Classic Dungeons'))
+        self.assertEqual((by_id[6]['instance_group_id'], by_id[6]['instance_group_name']), (0, ''))
+        self.assertEqual((by_id[177]['instance_group_id'], by_id[177]['instance_group_name']), (1, 'Classic Dungeons'))
+        self.assertEqual((by_id[198]['instance_group_id'], by_id[198]['instance_group_name']), (2, 'Classic Raids'))
+        self.assertEqual((by_id[201]['instance_group_id'], by_id[201]['instance_group_name']), (3, 'TBC Dungeons'))
+        self.assertEqual((by_id[223]['instance_group_id'], by_id[223]['instance_group_name']), (6, 'WotLK Raids'))
+        # Single-group meta belongs to WotLK Raids
+        self.assertEqual((by_id[238]['instance_group_id'], by_id[238]['instance_group_name']), (6, 'WotLK Raids'))
+        # Cross-expansion and mixed dungeon/raid metas stay at top-level Dungeons & Raids (0)
+        self.assertEqual((by_id[239]['instance_group_id'], by_id[239]['instance_group_name']), (0, ''))
+        self.assertEqual((by_id[240]['instance_group_id'], by_id[240]['instance_group_name']), (0, ''))
+        # Retired achievements stay out of active sub-categories
+        self.assertEqual((by_id[241]['instance_group_id'], by_id[241]['instance_group_name']), (0, ''))
+        self.assertEqual([g['id'] for g in board['instance_groups']], [1, 2, 3, 6])
+        self.assertEqual([g['name'] for g in board['instance_groups']], [
+            'Classic Dungeons', 'Classic Raids', 'TBC Dungeons', 'WotLK Raids',
+        ])
+
 
 

@@ -172,14 +172,19 @@ class OpenApiAndHttpTests(unittest.TestCase):
         self.assertEqual(boss_params, {'map_id', 'difficulty', 'wing_id'})
         for schema in ('ErrorResponse', 'ProfessionsCatalogResponse', 'RecipeCatalogueResponse', 'RecipeSummary',
                        'CraftedItemRecipeRef', 'CraftedItemSummary', 'CraftedItemsResponse',
-                       'ChroniclesBoardResponse', 'ChroniclesCard', 'ChroniclesCriterion', 'ChroniclesProfessionSummary',
+                       'ChroniclesBoardResponse', 'ChroniclesCard', 'ChroniclesCriterion',
+                       'ChroniclesProfessionSummary', 'ChroniclesInstanceGroupSummary',
                        'InstanceCatalogueResponse', 'InstanceSummary', 'InstanceBossesResponse', 'InstanceBossSummary',
                        'QuestEntry', 'QuestPath', 'QuestLink', 'QuestCatalogueResponse', 'QuestChainsResponse'):
             self.assertIn(schema, spec['components']['schemas'])
         card_props = spec['components']['schemas']['ChroniclesCard']['properties']
         self.assertIn('profession_id', card_props)
         self.assertIn('profession_name', card_props)
-        self.assertIn('professions', spec['components']['schemas']['ChroniclesBoardResponse']['properties'])
+        self.assertIn('instance_group_id', card_props)
+        self.assertIn('instance_group_name', card_props)
+        board_props = spec['components']['schemas']['ChroniclesBoardResponse']['properties']
+        self.assertIn('professions', board_props)
+        self.assertIn('instance_groups', board_props)
 
         # Verify Quest discovery OpenAPI parameter descriptions, examples, and response schemas
         expected_quest_params = {

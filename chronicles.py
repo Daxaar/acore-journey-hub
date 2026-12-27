@@ -134,6 +134,22 @@ WHERE EXISTS(
  WHERE d.kind='instance_clear' AND SUBSTRING_INDEX(ef.selector,',',1)=CAST(ib.map_id AS CHAR)
 )
 ORDER BY ib.map_id,ib.difficulty,ib.wing_id,ib.order_index,ib.encounter_id;
+SELECT JSON_OBJECT('kind','instance_meta','map_id',ic.map_id,'difficulty',ic.difficulty,'wing_id',ic.wing_id,
+ 'instance_type',ic.instance_type,'expansion',ic.expansion)
+FROM azeroth_chronicles.instance_catalogue ic
+WHERE EXISTS(
+ SELECT 1 FROM azeroth_chronicles.definition d
+ JOIN azeroth_chronicles.event_filter ef ON ef.definition_id=d.id
+ WHERE d.kind='instance_clear' AND SUBSTRING_INDEX(ef.selector,',',1)=CAST(ic.map_id AS CHAR)
+);
+SELECT JSON_OBJECT('kind','boss_instance_meta','credit_entry',ib.credit_entry,
+ 'instance_type',ic.instance_type,'expansion',ic.expansion)
+FROM azeroth_chronicles.instance_boss_catalogue ib
+JOIN azeroth_chronicles.instance_catalogue ic
+  ON ic.map_id=ib.map_id AND ic.difficulty=ib.difficulty AND ic.wing_id=ib.wing_id
+WHERE ib.credit_type=0 AND EXISTS(
+ SELECT 1 FROM azeroth_chronicles.definition d WHERE d.kind='boss' AND d.target=ib.credit_entry
+);
 SELECT JSON_OBJECT('kind','group','id',g.id,'category',g.category,'title',g.title,'subtitle',g.subtitle,
  'icon',g.icon,'series_mode',g.series_mode,'meta_definition_id',COALESCE(g.meta_definition_id,0),'display_order',g.display_order)
 FROM azeroth_chronicles.achievement_group g
@@ -181,6 +197,67 @@ CRAFTING_PROFESSIONS = {
     165: 'Leatherworking',
     197: 'Tailoring',
 }
+INSTANCE_GROUPS = (
+    (1, 'Classic Dungeons', 0, 'Classic', 1, 'Dungeon'),
+    (2, 'Classic Raids', 0, 'Classic', 2, 'Raid'),
+    (3, 'TBC Dungeons', 1, 'TBC', 1, 'Dungeon'),
+    (4, 'TBC Raids', 1, 'TBC', 2, 'Raid'),
+    (5, 'WotLK Dungeons', 2, 'WotLK', 1, 'Dungeon'),
+    (6, 'WotLK Raids', 2, 'WotLK', 2, 'Raid'),
+)
+INSTANCE_GROUP_BY_ID = {
+    gid: {
+        'id': gid,
+        'name': name,
+        'expansion': exp,
+        'expansion_label': exp_label,
+        'instance_type': itype,
+        'type_label': type_label,
+    }
+    for gid, name, exp, exp_label, itype, type_label in INSTANCE_GROUPS
+}
+
+
+def instance_group_id_for(expansion, instance_type):
+    if expansion in (0, 1, 2) and instance_type in (1, 2):
+        return expansion * 2 + instance_type
+    return 0
+
+
+def direct_instance_group_id(row, instance_meta, boss_instance_groups):
+    rkind = row.get('rule_kind') or ''
+    if rkind == 'instance_clear':
+        ef = row.get('event_filter') or ''
+        head = ef.split(';', 1)[0]
+        parts = head.split(',')
+        if len(parts) >= 3 and all(p.isdigit() for p in parts[:3]):
+            meta = instance_meta.get((int(parts[0]), int(parts[1]), int(parts[2])))
+            if meta:
+                return instance_group_id_for(meta[0], meta[1])
+    elif rkind == 'boss':
+        target = int(row.get('target') or 0)
+        groups = boss_instance_groups.get(target)
+        if groups and len(groups) == 1:
+            return next(iter(groups))
+    return 0
+
+
+def resolve_instance_group_id(row, direct_by_id, instance_meta, boss_instance_groups):
+    if row.get('retired') or row.get('type') != 'boss':
+        return 0
+    rkind = row.get('rule_kind') or ''
+    if rkind in ('instance_clear', 'boss'):
+        return direct_instance_group_id(row, instance_meta, boss_instance_groups)
+    if rkind == 'meta':
+        ef = row.get('event_filter') or ''
+        child_ids = [int(x) for x in ef.split(',') if x.isdigit()]
+        if not child_ids:
+            return 0
+        groups = {direct_by_id.get(cid, 0) for cid in child_ids}
+        if len(groups) == 1:
+            only = next(iter(groups))
+            return only if only in INSTANCE_GROUP_BY_ID else 0
+    return 0
 
 
 def direct_profession_id(row):
@@ -331,6 +408,8 @@ def board_rows(rows, realm):
     recipe_names = {}
     instance_runs = {}
     instance_bosses = {}
+    instance_meta = {}
+    boss_instance_groups = {}
     groups = []
     def_titles = {}
     hk_total = int(actor.get('totalKills') or 0)
@@ -353,6 +432,13 @@ def board_rows(rows, realm):
         elif k == 'instance_boss_meta':
             bkey = (int(r['map_id']), int(r['difficulty']), int(r.get('wing_id', 0)))
             instance_bosses.setdefault(bkey, []).append(r)
+        elif k == 'instance_meta':
+            ikey = (int(r['map_id']), int(r['difficulty']), int(r.get('wing_id', 0)))
+            instance_meta[ikey] = (int(r['expansion']), int(r['instance_type']))
+        elif k == 'boss_instance_meta':
+            gid = instance_group_id_for(int(r['expansion']), int(r['instance_type']))
+            if gid:
+                boss_instance_groups.setdefault(int(r['credit_entry']), set()).add(gid)
         elif k == 'group':
             groups.append({
                 'id': int(r['id']),
@@ -369,6 +455,7 @@ def board_rows(rows, realm):
     for blist in instance_bosses.values():
         blist.sort(key=lambda b: (int(b.get('order_index', 0)), int(b['encounter_id'])))
     direct_by_id = {}
+    direct_inst_by_id = {}
     for r in rows:
         if r.get('kind') == 'card':
             rid = int(r['id'])
@@ -376,6 +463,7 @@ def board_rows(rows, realm):
                 def_titles[rid] = {'title': str(r.get('title') or ''), 'earned': bool(r.get('player'))}
             if not r.get('retired'):
                 direct_by_id[rid] = direct_profession_id(r)
+                direct_inst_by_id[rid] = direct_instance_group_id(r, instance_meta, boss_instance_groups)
     cards, history = [], []
     for row in rows:
         if row['kind'] != 'card':
@@ -385,6 +473,9 @@ def board_rows(rows, realm):
         prof_id = resolve_profession_id(row, direct_by_id)
         row['profession_id'] = prof_id
         row['profession_name'] = CRAFTING_PROFESSIONS.get(prof_id, '')
+        ig_id = resolve_instance_group_id(row, direct_inst_by_id, instance_meta, boss_instance_groups)
+        row['instance_group_id'] = ig_id
+        row['instance_group_name'] = INSTANCE_GROUP_BY_ID[ig_id]['name'] if ig_id else ''
         row['locations'] = [p for p in rows if p['kind']=='location' and p['id']==row['id']]
         if row['locations']:
             row['criteria'] = [dict(label=z['label'], amount=1 if z['visited'] else 0, goal=1, done=bool(z['visited']))
@@ -408,8 +499,15 @@ def board_rows(rows, realm):
         for pid, name in sorted(CRAFTING_PROFESSIONS.items(), key=lambda kv: kv[1])
         if pid in present_prof_ids
     ]
+    present_ig_ids = {c['instance_group_id'] for c in cards if c.get('instance_group_id')}
+    instance_groups = [
+        dict(INSTANCE_GROUP_BY_ID[gid])
+        for gid, *_ in INSTANCE_GROUPS
+        if gid in present_ig_ids
+    ]
     coverage = [row for row in rows if row['kind']=='coverage']
-    return dict(coverage=coverage,character=actor, cards=cards, groups=groups, professions=professions,
+    return dict(coverage=coverage,character=actor, cards=cards, groups=groups,
+                professions=professions, instance_groups=instance_groups,
                 points=sum(c['credited'] for c in cards),
                 completed=sum(bool(c['player']) for c in cards),
                 history=sorted(history, key=lambda h:(h['when'] != 'unknown', str(h['when'])), reverse=True))

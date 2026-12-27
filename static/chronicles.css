@@ -13,7 +13,7 @@
 .chronicles .chronicle-book button:hover{border-color:var(--chron-gold)}
 .chronicles #notice,.chronicles #chooser-status{font-size:.9rem}
 .chronicles #summary{padding:.75rem 0;border-block:1px solid var(--chron-line);white-space:pre-wrap}
-.chronicle-book{display:grid;grid-template-columns:202px minmax(0,1fr);border:1px solid var(--chron-line);border-radius:5px;background:var(--panel,#252720);overflow:hidden}
+.chronicle-book{display:grid;grid-template-columns:222px minmax(0,1fr);border:1px solid var(--chron-line);border-radius:5px;background:var(--panel,#252720);overflow:hidden}
 .chronicle-book nav{border-right:1px solid var(--chron-line);padding:.6rem;background:linear-gradient(180deg,#2b2216cc,#201910cc)}
 .chronicle-book nav button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:.4rem;text-align:left;margin-bottom:.28rem;padding:.38rem .58rem;border:1px solid #7d6237;border-radius:4px;background:linear-gradient(180deg,#251d14,#120d08);color:var(--chron-gold);box-shadow:inset 0 1px 0 #ffffff18,0 1px 2px #00000080}
 .chronicle-book nav button:hover{border-color:#c6a45c;background:linear-gradient(180deg,#394520,#1c240f)}

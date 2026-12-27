@@ -301,9 +301,10 @@ def build_spec(server_url=None, version=None):
                     'summary': 'Get a character Chronicles board',
                     'description': (
                         'Returns a character\'s Chronicles achievements, derived single-profession '
-                        'sub-categories (`profession_id` / `profession_name`, with `0` for achievements '
-                        'that span multiple professions), achievement series/chains, award history, and '
-                        'realm coverage status.'
+                        'sub-categories (`profession_id` / `profession_name`), expansion and dungeon/raid '
+                        'sub-categories (`instance_group_id` / `instance_group_name`, with `0` for '
+                        'cross-expansion or mixed achievements), achievement series/chains, award history, '
+                        'and realm coverage status.'
                     ),
                     'parameters': [
                         {
@@ -828,6 +829,18 @@ def build_spec(server_url=None, version=None):
                         'name': {'type': 'string'},
                     },
                 },
+                'ChroniclesInstanceGroupSummary': {
+                    'type': 'object',
+                    'required': ['id', 'name', 'expansion', 'expansion_label', 'instance_type', 'type_label'],
+                    'properties': {
+                        'id': {'type': 'integer', 'description': 'Sub-category ID (1=Classic Dungeons, 2=Classic Raids, 3=TBC Dungeons, 4=TBC Raids, 5=WotLK Dungeons, 6=WotLK Raids).'},
+                        'name': {'type': 'string'},
+                        'expansion': {'type': 'integer', 'description': '0=Classic, 1=TBC, 2=WotLK.'},
+                        'expansion_label': {'type': 'string'},
+                        'instance_type': {'type': 'integer', 'description': '1=Dungeon, 2=Raid.'},
+                        'type_label': {'type': 'string'},
+                    },
+                },
                 'ChroniclesCriterion': {
                     'type': 'object',
                     'required': ['label', 'amount', 'goal', 'done'],
@@ -841,7 +854,7 @@ def build_spec(server_url=None, version=None):
                 },
                 'ChroniclesCard': {
                     'type': 'object',
-                    'required': ['id', 'type', 'title', 'goal', 'points', 'amount', 'profession_id', 'profession_name', 'criteria'],
+                    'required': ['id', 'type', 'title', 'goal', 'points', 'amount', 'profession_id', 'profession_name', 'instance_group_id', 'instance_group_name', 'criteria'],
                     'properties': {
                         'id': {'type': 'integer'},
                         'rule_kind': {'type': 'string'},
@@ -849,6 +862,8 @@ def build_spec(server_url=None, version=None):
                         'type': {'type': 'string'},
                         'profession_id': {'type': 'integer', 'description': 'Derived crafting profession SkillLine ID, or 0 for non-profession / multi-profession achievements.'},
                         'profession_name': {'type': 'string', 'description': 'Derived crafting profession display name, or empty string when profession_id is 0.'},
+                        'instance_group_id': {'type': 'integer', 'description': 'Derived Dungeons & Raids sub-category ID (1..6 by expansion and Dungeon/Raid), or 0 for non-instance / cross-expansion / mixed achievements.'},
+                        'instance_group_name': {'type': 'string', 'description': 'Derived Dungeons & Raids sub-category display name, or empty string when instance_group_id is 0.'},
                         'title': {'type': 'string'},
                         'text': {'type': 'string'},
                         'icon': {'type': 'string'},
@@ -870,7 +885,7 @@ def build_spec(server_url=None, version=None):
                 },
                 'ChroniclesBoardResponse': {
                     'type': 'object',
-                    'required': ['character', 'cards', 'groups', 'professions', 'points', 'completed', 'history', 'coverage'],
+                    'required': ['character', 'cards', 'groups', 'professions', 'instance_groups', 'points', 'completed', 'history', 'coverage'],
                     'properties': {
                         'character': {'type': 'object'},
                         'cards': {
@@ -885,6 +900,11 @@ def build_spec(server_url=None, version=None):
                             'type': 'array',
                             'description': 'Alphabetical list of crafting professions that have at least one active achievement on this board.',
                             'items': {'$ref': '#/components/schemas/ChroniclesProfessionSummary'},
+                        },
+                        'instance_groups': {
+                            'type': 'array',
+                            'description': 'Canonical list of expansion x Dungeon/Raid sub-categories that have at least one active achievement on this board.',
+                            'items': {'$ref': '#/components/schemas/ChroniclesInstanceGroupSummary'},
                         },
                         'points': {'type': 'integer'},
                         'completed': {'type': 'integer'},
