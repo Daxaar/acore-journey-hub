@@ -156,16 +156,19 @@ class OpenApiAndHttpTests(unittest.TestCase):
         self.assertEqual(spec['openapi'], '3.0.3')
         self.assertEqual(spec['servers'][0]['url'], 'http://127.0.0.1:8765')
         for route in ('/api/openapi.json', '/api/server-identity', '/api/capabilities',
-                      '/api/professions/catalog', '/api/professions/recipes',
+                      '/api/professions/catalog', '/api/professions/recipes', '/api/professions/crafted-items',
                       '/api/chronicles/instances', '/api/chronicles/instance-bosses'):
             self.assertIn(route, spec['paths'])
         params = {p['name'] for p in spec['paths']['/api/professions/recipes']['get']['parameters']}
         self.assertEqual(params, {'skill', 'source', 'q', 'group', 'slot', 'quality'})
+        crafted_params = {p['name'] for p in spec['paths']['/api/professions/crafted-items']['get']['parameters']}
+        self.assertEqual(crafted_params, {'skill', 'q', 'group', 'quality'})
         inst_params = {p['name'] for p in spec['paths']['/api/chronicles/instances']['get']['parameters']}
         self.assertEqual(inst_params, {'expansion', 'type', 'q'})
         boss_params = {p['name'] for p in spec['paths']['/api/chronicles/instance-bosses']['get']['parameters']}
         self.assertEqual(boss_params, {'map_id', 'difficulty', 'wing_id'})
         for schema in ('ErrorResponse', 'ProfessionsCatalogResponse', 'RecipeCatalogueResponse', 'RecipeSummary',
+                       'CraftedItemRecipeRef', 'CraftedItemSummary', 'CraftedItemsResponse',
                        'InstanceCatalogueResponse', 'InstanceSummary', 'InstanceBossesResponse', 'InstanceBossSummary',
                        'QuestEntry', 'QuestPath', 'QuestLink', 'QuestCatalogueResponse', 'QuestChainsResponse'):
             self.assertIn(schema, spec['components']['schemas'])
@@ -268,7 +271,7 @@ class OpenApiAndHttpTests(unittest.TestCase):
                     self.assertEqual(docs_resp.status, 200)
                     self.assertIn(b'AzerothCore Journey Hub API', docs_resp.read())
 
-                    for asset in ('/api-docs.js', '/api-docs.css', '/recipe-list.js', '/recipe-list.css', '/chronicles-recipe-picker.js'):
+                    for asset in ('/api-docs.js', '/api-docs.css', '/recipe-list.js', '/recipe-list.css', '/chronicles-recipe-picker.js', '/chronicles-crafted-item-picker.js'):
                         self.assertEqual(urlopen(base + asset).status, 200)
 
                     catalog = json.load(urlopen(base + '/api/professions/catalog'))
@@ -283,6 +286,11 @@ class OpenApiAndHttpTests(unittest.TestCase):
 
                     epic = json.load(urlopen(base + '/api/professions/recipes?skill=164&source=0&quality=4'))
                     self.assertEqual([r['spell_id'] for r in epic['recipes']], [7002])
+
+                    crafted = json.load(urlopen(base + '/api/professions/crafted-items?skill=164&quality=4'))
+                    self.assertEqual(crafted['skill']['id'], 164)
+                    self.assertEqual(crafted['total_count'], 1)
+                    self.assertEqual(crafted['items'][0]['quality'], 4)
 
                     self.assertIn('/api/chronicles/groups', spec['paths'])
                     grps = json.load(urlopen(base + '/api/chronicles/groups?category=boss'))
@@ -312,6 +320,11 @@ class OpenApiAndHttpTests(unittest.TestCase):
                         '/api/professions/recipes?skill=164&unknown=1',
                         '/api/professions/recipes?skill=164&source=99',
                         '/api/professions/recipes?skill=164&quality=9',
+                        '/api/professions/crafted-items',
+                        '/api/professions/crafted-items?skill=abc',
+                        '/api/professions/crafted-items?skill=182',
+                        '/api/professions/crafted-items?skill=164&unknown=1',
+                        '/api/professions/crafted-items?skill=164&quality=9',
                         '/api/chronicles/groups?unknown=1',
                         '/api/chronicles/groups?category=invalid',
                         '/api/chronicles/instances?unknown=1',

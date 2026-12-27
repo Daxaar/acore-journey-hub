@@ -585,6 +585,68 @@ class ChronicleManagementTests(unittest.TestCase):
             self.assertEqual(chronicles_sync.incoming(payload), {'ok': True})
             mock_submit.assert_called_once()
 
+    def test_crafted_item_validation_and_a3_sync(self):
+        import chronicles_sync
+        base = dict(action='create', title="It's like herding sheep", objective='Craft 10 Explosive Sheep.',
+                    icon='Spell_Nature_Polymorph', minutes=0, kind='crafted_item', target=0, goal=10, points=15)
+        a2_crafted = {'202': [4384, 4385], '333': [6218, 38912], '171': [118]}
+        a3_crafted = {'202': [4384], '333': [6218, 38912], '171': [118]}
+
+        # Valid single-item, Enchanting vellum scroll, and profession-wide (item=0)
+        ok_single = management.validated({**base, 'event_filter': '202,4384'}, crafted_catalogue=a2_crafted)
+        self.assertEqual(ok_single['event_filter'], '202,4384')
+        ok_scroll = management.validated({**base, 'event_filter': '333,38912'}, crafted_catalogue=a2_crafted)
+        self.assertEqual(ok_scroll['event_filter'], '333,38912')
+        ok_any = management.validated({**base, 'event_filter': '202,0'}, crafted_catalogue=a2_crafted)
+        self.assertEqual(ok_any['event_filter'], '202,0')
+
+        # Gathering professions rejected
+        for gathering in (182, 186, 393, 356):
+            with self.assertRaises(ValueError):
+                management.validated({**base, 'event_filter': f'{gathering},0'}, crafted_catalogue=a2_crafted)
+
+        # Item not produced by the selected profession must be hard-rejected
+        with self.assertRaisesRegex(ValueError, 'not crafted by Engineering'):
+            management.validated({**base, 'event_filter': '202,6948'}, crafted_catalogue=a2_crafted)
+        with self.assertRaisesRegex(ValueError, 'not crafted by Engineering'):
+            management.validated({**base, 'event_filter': '202,118'}, crafted_catalogue=a2_crafted)
+        # Malformed selectors rejected
+        for bad in ('202', '202,4384;1', '202,abc', ''):
+            with self.assertRaises(ValueError):
+                management.validated({**base, 'event_filter': bad}, crafted_catalogue=a2_crafted)
+
+        # A2 -> A3 sync: 4384 + profession-wide pass on A3, while 4385 (missing from A3 crafted catalogue) is flagged
+        a2_defs = [
+            dict(id=1, revision=1, title='Gone Fishing', objective='Catch a fish.', kind='fish', target=0,
+                 goal=1, points=5, icon='INV_Misc_Fish_02', minutes=5, display_order=0, event_filter='', retired=False),
+            dict(id=2, revision=1, title='Herding Sheep', objective='Craft 10 Explosive Sheep.',
+                 kind='crafted_item', target=0, goal=10, points=15, icon='Spell_Nature_Polymorph', minutes=0,
+                 display_order=0, event_filter='202,4384', retired=False),
+            dict(id=3, revision=1, title='A2 Only Gadget', objective='Craft 4385.',
+                 kind='crafted_item', target=0, goal=5, points=10, icon='INV_Misc_Gear_01', minutes=0,
+                 display_order=0, event_filter='202,4385', retired=False),
+        ]
+        target = {'definitions': [a2_defs[0]], 'requests': [], 'craftedCatalogue': a3_crafted}
+        changes = chronicles_sync.plan({'definitions': a2_defs, 'requests': []}, target)
+        self.assertEqual([c['id'] for c in changes], [2, 3])
+        self.assertEqual(changes[0]['error'], '')
+        self.assertIn('4385', changes[1]['error'])
+        self.assertEqual(chronicles_sync.category(a2_defs[1]), 'professions')
+
+        # A3 incoming() receiver independently rejects non-A3 crafted item and accepts valid one
+        with patch.dict('os.environ', {'JOURNEY_HUB_CHRONICLES_REALM': '3'}), \
+                patch.object(chronicles_sync, 'read_catalogue', return_value={**target, 'realm': 3}), \
+                patch.object(chronicles_sync, 'submit', return_value={'ok': True}) as mock_submit:
+            bad_payload = dict(target=chronicles_sync.catalogue_version({**target, 'realm': 3}),
+                               actions=changes[1]['actions'])
+            with self.assertRaisesRegex(ValueError, '4385'):
+                chronicles_sync.incoming(bad_payload, crafted_catalogue=a3_crafted)
+            mock_submit.assert_not_called()
+            good_payload = dict(target=chronicles_sync.catalogue_version({**target, 'realm': 3}),
+                                actions=changes[0]['actions'])
+            self.assertEqual(chronicles_sync.incoming(good_payload, crafted_catalogue=a3_crafted), {'ok': True})
+            mock_submit.assert_called_once()
+
 
 
 

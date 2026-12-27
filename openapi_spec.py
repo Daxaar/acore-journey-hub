@@ -222,6 +222,78 @@ def build_spec(server_url=None, version=None):
                     },
                 },
             },
+            '/api/professions/crafted-items': {
+                'get': {
+                    'tags': ['Professions'],
+                    'operationId': 'listProfessionCraftedItems',
+                    'summary': 'List craftable output items for a crafting profession',
+                    'description': (
+                        'Character-independent, deduplicated catalogue of items produced by a crafting '
+                        'profession (including Enchanting vellum scroll outputs), served from the server\'s '
+                        'in-memory profession metadata cache.'
+                    ),
+                    'parameters': [
+                        {
+                            'name': 'skill',
+                            'in': 'query',
+                            'required': True,
+                            'description': f'Crafting profession skill ID ({prof_summary}).',
+                            'schema': {'type': 'integer', 'minimum': 1},
+                            'example': 202,
+                        },
+                        {
+                            'name': 'q',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional case-insensitive search matching output item name, item ID, or producing recipe name/ID.',
+                            'schema': {'type': 'string', 'maxLength': 100},
+                            'example': 'sheep',
+                        },
+                        {
+                            'name': 'group',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional crafted item group filter (e.g. Consumables, Enchanting Scrolls, Plate, Other).',
+                            'schema': {'type': 'string', 'maxLength': 80},
+                            'example': 'Enchanting Scrolls',
+                        },
+                        {
+                            'name': 'quality',
+                            'in': 'query',
+                            'required': False,
+                            'description': 'Optional crafted item quality (0=Poor, 1=Common, 2=Uncommon, 3=Rare, 4=Epic, 5=Legendary, 6=Artifact, 7=Heirloom).',
+                            'schema': {'type': 'integer', 'minimum': 0, 'maximum': 7},
+                            'example': 1,
+                        },
+                    ],
+                    'responses': {
+                        '200': {
+                            'description': 'Deduplicated crafted output items for the selected crafting profession',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/CraftedItemsResponse'},
+                                },
+                            },
+                        },
+                        '400': {
+                            'description': 'Invalid query parameter or unsupported (e.g. gathering) profession',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                        '503': {
+                            'description': 'Profession metadata cache unavailable',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
             '/api/chronicles/groups': {
                 'get': {
                     'tags': ['Chronicles'],
@@ -541,6 +613,69 @@ def build_spec(server_url=None, version=None):
                         'recipes': {
                             'type': 'array',
                             'items': {'$ref': '#/components/schemas/RecipeSummary'},
+                        },
+                    },
+                },
+                'CraftedItemRecipeRef': {
+                    'type': 'object',
+                    'required': ['spell_id', 'name', 'required_skill', 'minimum', 'maximum', 'is_vellum'],
+                    'properties': {
+                        'spell_id': {'type': 'integer'},
+                        'name': {'type': 'string'},
+                        'required_skill': {'type': 'integer'},
+                        'minimum': {'type': 'integer'},
+                        'maximum': {'type': 'integer'},
+                        'is_vellum': {'type': 'boolean'},
+                    },
+                },
+                'CraftedItemSummary': {
+                    'type': 'object',
+                    'required': ['id', 'item_id', 'name', 'group', 'required_skill', 'min_yield', 'max_yield', 'is_vellum', 'recipes'],
+                    'properties': {
+                        'id': {'type': 'integer', 'description': 'Crafted output item ID (alias for item_id).'},
+                        'item_id': {'type': 'integer', 'description': 'Crafted output item ID.'},
+                        'name': {'type': 'string'},
+                        'quality': {'type': 'integer', 'nullable': True},
+                        'icon': {'type': 'string', 'nullable': True},
+                        'group': {'type': 'string'},
+                        'required_skill': {'type': 'integer'},
+                        'min_yield': {'type': 'integer'},
+                        'max_yield': {'type': 'integer'},
+                        'is_vellum': {'type': 'boolean', 'description': 'True for Enchanting scroll outputs produced via Armor/Weapon Vellums.'},
+                        'recipes': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/CraftedItemRecipeRef'},
+                        },
+                    },
+                },
+                'CraftedItemsResponse': {
+                    'type': 'object',
+                    'required': ['skill', 'filters', 'total_count', 'items'],
+                    'properties': {
+                        'skill': {
+                            'type': 'object',
+                            'required': ['id', 'name', 'category', 'gathering'],
+                            'properties': {
+                                'id': {'type': 'integer'},
+                                'name': {'type': 'string'},
+                                'category': {'type': 'integer'},
+                                'icon': {'type': 'string', 'nullable': True},
+                                'gathering': {'type': 'boolean'},
+                            },
+                        },
+                        'filters': {
+                            'type': 'object',
+                            'properties': {
+                                'skill': {'type': 'integer'},
+                                'q': {'type': 'string', 'nullable': True},
+                                'group': {'type': 'string', 'nullable': True},
+                                'quality': {'type': 'integer', 'nullable': True},
+                            },
+                        },
+                        'total_count': {'type': 'integer'},
+                        'items': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/CraftedItemSummary'},
                         },
                     },
                 },

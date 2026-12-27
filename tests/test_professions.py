@@ -10,7 +10,7 @@ from http.server import ThreadingHTTPServer
 from urllib.request import urlopen
 from urllib.error import HTTPError
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from professions import SkillsProvider,skills_sql,skill_records,recipe_records,difficulty
+from professions import SkillsProvider,skills_sql,skill_records,recipe_records,difficulty,crafted_items_catalogue,crafted_item_ids_by_skill
 from mysql_access import DatabaseError
 import dashboard
 
@@ -149,6 +149,56 @@ class ProfessionTests(unittest.TestCase):
                 with self.assertRaises(HTTPError) as error:urlopen(base+'/professions.py')
                 self.assertEqual(error.exception.code,404)
             finally:server.shutdown();server.server_close();thread.join()
+
+    def test_crafted_items_catalogue_dedup_vellum_and_validation(self):
+        meta = {
+            'skills': {
+                '202': {'id': 202, 'name': 'Engineering', 'category': 11, 'icon': 'trade_engineering'},
+                '333': {'id': 333, 'name': 'Enchanting', 'category': 11, 'icon': 'trade_engraving'},
+                '182': {'id': 182, 'name': 'Herbalism', 'category': 11},
+            },
+            'recipes': {
+                '202': {
+                    '4074': recipe(4074, name='Explosive Sheep', outputs=[{'id': 4384, 'minimum': 1, 'maximum': 1}], abilities=[ability(required=150)]),
+                    '4075': recipe(4075, name='Explosive Sheep (Alt)', outputs=[{'id': 4384, 'minimum': 2, 'maximum': 3}], abilities=[ability(required=175)]),
+                    '4099': recipe(4099, name='No Output Utility', outputs=[], abilities=[ability(required=100)]),
+                },
+                '333': {
+                    '44592': recipe(44592, name='Enchant Gloves - Assault', outputs=[], scroll_outputs=[{'id': 38912, 'minimum': 1, 'maximum': 1}], abilities=[ability(required=350)]),
+                    '44593': recipe(44593, name='Enchant Bracers - Fallback', outputs=[], effects=[53, 0, 0], items=[38913, 0, 0], abilities=[ability(required=360)]),
+                    '14293': recipe(14293, name='Runed Copper Rod', outputs=[{'id': 6218, 'minimum': 1, 'maximum': 1}], abilities=[ability(required=1)]),
+                },
+            },
+            'items': {
+                '4384': {'id': 4384, 'name': 'Explosive Sheep', 'class': 0, 'subclass': 0, 'quality': 1, 'icon': 'spell_nature_polymorph'},
+                '38912': {'id': 38912, 'name': 'Scroll of Enchant Gloves - Assault', 'class': 0, 'subclass': 6, 'quality': 1, 'icon': 'inv_scroll_03'},
+                '38913': {'id': 38913, 'name': 'Scroll of Enchant Bracers - Fallback', 'class': 0, 'subclass': 6, 'quality': 2, 'icon': 'inv_scroll_03'},
+                '6218': {'id': 6218, 'name': 'Runed Copper Rod', 'class': 7, 'subclass': 0, 'quality': 1, 'icon': 'inv_staff_goldfeathered_01'},
+            },
+        }
+        eng = crafted_items_catalogue(meta, 202)
+        self.assertEqual([i['item_id'] for i in eng], [4384])
+        self.assertEqual((eng[0]['min_yield'], eng[0]['max_yield']), (1, 3))
+        self.assertEqual([r['spell_id'] for r in eng[0]['recipes']], [4074, 4075])
+        self.assertFalse(eng[0]['is_vellum'])
+
+        ench = crafted_items_catalogue(meta, 333)
+        by_id = {i['item_id']: i for i in ench}
+        self.assertEqual(set(by_id), {38912, 38913, 6218})
+        self.assertTrue(by_id[38912]['is_vellum'])
+        self.assertEqual(by_id[38912]['group'], 'Enchanting Scrolls')
+        self.assertTrue(by_id[38913]['is_vellum'])
+        self.assertFalse(by_id[6218]['is_vellum'])
+
+        scrolls = crafted_items_catalogue(meta, 333, group='Enchanting Scrolls', quality=2)
+        self.assertEqual([i['item_id'] for i in scrolls], [38913])
+
+        id_map = crafted_item_ids_by_skill(meta)
+        self.assertEqual(id_map[202], frozenset({4384}))
+        self.assertEqual(id_map[333], frozenset({38912, 38913, 6218}))
+
+        with self.assertRaises(ValueError):
+            crafted_items_catalogue(meta, 182)  # gathering rejected
 
 
 from test_support import fixture_cache

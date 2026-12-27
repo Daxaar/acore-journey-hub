@@ -171,5 +171,22 @@ class ChronicleReadTelemetryTests(unittest.TestCase):
             (302, 'Occupational Hazard', False),
         ])
 
+    def test_crafted_item_sql_health_and_board_rendering(self):
+        import chronicles
+        sql = chronicles.snapshot_sql('Wix', 2)
+        self.assertIn("WHEN 'crafted_item' THEN h.crafted_items", sql)
+        self.assertIn("WHEN d.kind IN('recipe_collection','crafted_item') THEN 'professions'", sql)
+        rows = [
+            dict(kind='character', guid=1, name='Wix', realm=2, zone=33, level=60, totalKills=0, running=True),
+            dict(kind='card', id=220, rule_kind='crafted_item', event_filter='202,4384', group_id=0,
+                 type='professions', title="It's like herding sheep", text='Craft 10 Explosive Sheep.',
+                 icon='Spell_Nature_Polymorph', goal=10, target=0, minutes=0, points=15, amount=10,
+                 player='2026-12-27 12:00:00', assisted=None, credited=15, available=1, retired=False),
+        ]
+        board = chronicles.board_rows(rows, 2)
+        self.assertEqual((board['points'], board['completed']), (15, 1))
+        self.assertEqual(board['cards'][0]['type'], 'professions')
+        self.assertEqual(board['cards'][0]['criteria'], [])
+
 
 

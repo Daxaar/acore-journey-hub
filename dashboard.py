@@ -310,6 +310,7 @@ ASSETS.update({
     '/chronicles/manage': ('chronicles-manage.html', 'text/html; charset=utf-8'),
     '/chronicles-criteria.js': ('chronicles-criteria.js', 'text/javascript; charset=utf-8'),
     '/chronicles-recipe-picker.js': ('chronicles-recipe-picker.js', 'text/javascript; charset=utf-8'),
+    '/chronicles-crafted-item-picker.js': ('chronicles-crafted-item-picker.js', 'text/javascript; charset=utf-8'),
     '/chronicles-manage.js': ('chronicles-manage.js', 'text/javascript; charset=utf-8'),
     '/chronicles.js': ('chronicles.js', 'text/javascript; charset=utf-8'),
     '/chronicles.css': ('chronicles.css', 'text/css; charset=utf-8'),
@@ -506,7 +507,7 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                         if not chronicles_sync.authentic(payload, signature):
                             self.json_response(403, {'error': 'Only A2 can sync achievements to A3.'})
                             return
-                        self.json_response(200, chronicles_sync.incoming(payload))
+                        self.json_response(200, chronicles_sync.incoming(payload, crafted_catalogue=skills.crafted_item_map()))
                     else:
                         self.json_response(200, chronicles_sync.outgoing(payload))
                 elif path == '/api/chronicles/manage':
@@ -517,8 +518,10 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                         if payload.get('action') == 'apply':
                             self.json_response(200, chronicles_management.apply_live(payload, live_folder))
                             return
-                        writer = chronicles_management.cancel if payload.get('action') == 'cancel' else chronicles_management.submit
-                        self.json_response(200, writer(payload))
+                        if payload.get('action') == 'cancel':
+                            self.json_response(200, chronicles_management.cancel(payload))
+                        else:
+                            self.json_response(200, chronicles_management.submit(payload, crafted_catalogue=skills.crafted_item_map()))
                 elif path == '/api/guild-tax/rate':
                     try:
                         count = save_rates(payload, current_guilds)
@@ -855,6 +858,34 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
                     self.json_response(200,result)
                 except ValueError as exc:self.json_response(400,{'error':str(exc)})
                 except DatabaseError as exc:self.json_response(503,{'error':str(exc)})
+            elif path == '/api/professions/crafted-items':
+                try:
+                    params=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
+                    unknown=set(params)-{'skill','q','group','quality'}
+                    if unknown:
+                        raise ValueError('Unknown query parameter(s): '+', '.join(sorted(unknown))+'.')
+                    if 'skill' not in params or len(params['skill'])!=1 or not re.fullmatch(r'[0-9]{1,10}',params['skill'][0]):
+                        raise ValueError('Provide a numeric crafting profession skill ID.')
+                    def opt_int(name):
+                        vals=params.get(name)
+                        if vals is None or vals==['']:return None
+                        if len(vals)!=1 or not re.fullmatch(r'[0-9]{1,10}',vals[0]):
+                            raise ValueError(f'Parameter "{name}" must be a non-negative integer.')
+                        return int(vals[0])
+                    def opt_str(name):
+                        vals=params.get(name)
+                        if vals is None or vals==['']:return None
+                        if len(vals)!=1:raise ValueError(f'Provide at most one "{name}" parameter.')
+                        return vals[0]
+                    result=skills.crafted_items(
+                        int(params['skill'][0]),
+                        query=opt_str('q'),
+                        group=opt_str('group'),
+                        quality=opt_int('quality'),
+                    )
+                    self.json_response(200,result)
+                except ValueError as exc:self.json_response(400,{'error':str(exc)})
+                except DatabaseError as exc:self.json_response(503,{'error':str(exc)})
             elif path in ('/api/skills','/api/professions'):
                 try:
                     params=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
@@ -1022,6 +1053,9 @@ def handler(cache, port, console=None, settings=None, allowed_hosts=(), journal=
             elif path == '/api/chronicles/manage':
                 try:
                     data = chronicles_management.read_catalogue()
+                    crafted_map = skills.crafted_item_map()
+                    if crafted_map:
+                        data['craftedCatalogue'] = {str(k): sorted(v) for k, v in crafted_map.items()}
                     data['canReceiveSync'] = chronicle_realm == 3 and data['canPublish'] and chronicles_sync.key_ready()
                     data['canPublish'] = chronicle_realm == 2 and data['canPublish']
                     data['canSync'] = bool(chronicles_sync.destination())

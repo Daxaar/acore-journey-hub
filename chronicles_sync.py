@@ -10,7 +10,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from chronicles import realm_id
 from chronicles_management import (
-    META_CATEGORIES, instance_clear_selector, meta_selector, read_catalogue, recipe_selector, submit, validated,
+    META_CATEGORIES, crafted_item_selector, instance_clear_selector, meta_selector, read_catalogue, recipe_selector, submit, validated,
 )
 from mysql_access import DatabaseError
 
@@ -168,6 +168,7 @@ def plan(source, target):
     for row in source['definitions']:
         projected_defs.setdefault(row['id'], row)
     target_recipes = target.get('recipeCatalogue') if 'recipeCatalogue' in target else None
+    target_crafted = target.get('craftedCatalogue') if 'craftedCatalogue' in target else None
     target_instances = target.get('instanceCatalogue') if 'instanceCatalogue' in target else None
     copies = {item['definition_id']: item['result'] for item in source['requests']
               if item['action'] == 'duplicate' and item['status'] == 'applied'}
@@ -248,6 +249,8 @@ def plan(source, target):
                         act_kind = action.get('kind')
                         if act_kind == 'recipe_collection':
                             validated(action, recipe_catalogue=target_recipes)
+                        elif act_kind == 'crafted_item':
+                            validated(action, crafted_catalogue=target_crafted)
                         elif act_kind == 'instance_clear':
                             validated(action, instance_catalogue=target_instances)
                         elif act_kind == 'meta':
@@ -258,6 +261,10 @@ def plan(source, target):
                                     and row['kind'] == 'recipe_collection' and target_recipes is not None):
                                 recipe_selector({'event_filter': row.get('event_filter', '')},
                                                 action['goal'], recipe_catalogue=target_recipes)
+                            elif (action['action'] in ('requirement', 'duplicate')
+                                    and row['kind'] == 'crafted_item' and target_crafted is not None):
+                                crafted_item_selector({'event_filter': row.get('event_filter', '')},
+                                                      action['goal'], crafted_catalogue=target_crafted)
                             elif (action['action'] in ('requirement', 'duplicate')
                                     and row['kind'] == 'instance_clear' and target_instances is not None):
                                 instance_clear_selector({'event_filter': row.get('event_filter', '')},
@@ -278,7 +285,7 @@ def category(row):
     if row['retired']:
         return 'archived' if row.get('archived') else None
     kind = row['kind']
-    if kind == 'recipe_collection':
+    if kind in ('recipe_collection', 'crafted_item'):
         return 'professions'
     if kind == 'instance_clear':
         return 'boss'
@@ -426,7 +433,7 @@ def outgoing(payload=None):
         return remote(url, PATH, batch, session['token'])
 
 
-def incoming(payload):
+def incoming(payload, crafted_catalogue=None):
     if realm_id() != 3:
         raise ValueError('Only A3 accepts catalogue sync requests.')
     with LOCK:
@@ -445,6 +452,9 @@ def incoming(payload):
         next_def_id = max(projected_defs, default=0) + 1
         next_grp_id = max(projected_groups, default=0) + 1
         target_recipes = target.get('recipeCatalogue') if 'recipeCatalogue' in target else None
+        target_crafted = crafted_catalogue if crafted_catalogue is not None else (
+            target.get('craftedCatalogue') if 'craftedCatalogue' in target else None
+        )
         target_instances = target.get('instanceCatalogue') if 'instanceCatalogue' in target else None
         for action in actions:
             act_name = action.get('action')
@@ -460,6 +470,9 @@ def incoming(payload):
             elif act_kind == 'recipe_collection':
                 validated(action, recipe_catalogue=target_recipes if target_recipes is not None else {},
                           groups_by_id=projected_groups)
+            elif act_kind == 'crafted_item':
+                validated(action, crafted_catalogue=target_crafted if target_crafted is not None else {},
+                          groups_by_id=projected_groups)
             elif act_kind == 'instance_clear':
                 validated(action, instance_catalogue=target_instances if target_instances is not None else {},
                           groups_by_id=projected_groups)
@@ -472,6 +485,11 @@ def incoming(payload):
                     recipe_selector({'event_filter': ref.get('event_filter', '')},
                                     action['goal'],
                                     recipe_catalogue=target_recipes if target_recipes is not None else {})
+                elif ref and ref.get('kind') == 'crafted_item':
+                    validated(action, groups_by_id=projected_groups)
+                    crafted_item_selector({'event_filter': ref.get('event_filter', '')},
+                                          action['goal'],
+                                          crafted_catalogue=target_crafted if target_crafted is not None else {})
                 elif ref and ref.get('kind') == 'instance_clear':
                     validated(action, groups_by_id=projected_groups)
                     instance_clear_selector({'event_filter': ref.get('event_filter', '')},
@@ -496,6 +514,8 @@ def incoming(payload):
         kwargs = {}
         if any(action.get('kind') == 'recipe_collection' for action in actions):
             kwargs['recipe_catalogue'] = target_recipes if target_recipes is not None else {}
+        if any(action.get('kind') == 'crafted_item' for action in actions):
+            kwargs['crafted_catalogue'] = target_crafted if target_crafted is not None else {}
         if any(action.get('kind') == 'instance_clear' for action in actions):
             kwargs['instance_catalogue'] = target_instances if target_instances is not None else {}
         return submit(actions, **kwargs)

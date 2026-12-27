@@ -26,7 +26,7 @@ async function fetch(path,options){
   return {ok:true,json:async()=>data};
 }
 const context=vm.createContext({document:{getElementById:field,createElement:element,createTextNode:t=>({textContent:t})},
-  Option:class {constructor(title,value){this.title=title;this.value=value;}},fetch});
+  Option:class {constructor(title,value){this.title=title;this.value=value;}},fetch,setTimeout,clearTimeout});
 const run=file=>vm.runInContext(fs.readFileSync('static/'+file+'.js','utf8'),context);
 async function test(){
   field('action').value='create';
@@ -42,6 +42,8 @@ async function test(){
     ['hunt_count',3,'33,1,1,0,10,20;1,20,3,18',true],['fish_filtered',1,'38,0,0,123',true],
     ['recipe_collection',2,'164,2;7001,7002',true],['recipe_collection',1,'165,0',true],
     ['recipe_collection',3,'164,2;7001,7002',false],['recipe_collection',1,'186,0',false],
+    ['crafted_item',10,'202,4384',true],['crafted_item',50,'202,0',true],['crafted_item',5,'333,38912',true],
+    ['crafted_item',1,'186,0',false],['crafted_item',1,'202,4384;1',false],
     ['instance_clear',1,'36,0,0,1,1,1,0,0,0,0',true],['instance_clear',1,'36,0,0,1,1,1,18,22,0,0',true],
     ['instance_clear',1,'36,0,0,0,2,17,0,0,1,2;161,167',true],['instance_clear',1,'36,0,0,0,2,0,0,0,1,0',true],
     ['instance_clear',1,'189,0,165,0,2,0,0,0,2,2;447',true],['instance_clear',1,'189,0,165,0,2,0,0,0,3,2;447',true],
@@ -57,6 +59,15 @@ async function test(){
     if(valid)assert.equal(roundTrip(),encoded);
     else assert.throws(roundTrip,/./,encoded);
   }
+  // Strict crafted-item catalogue rejection in editor
+  controls.setCraftedCatalogue({202:[4384]});
+  controls.fillFilter('202,4384','crafted_item');
+  assert.equal(controls.selector('crafted_item',10),'202,4384');
+  controls.fillFilter('202,6948','crafted_item');
+  assert.throws(()=>controls.selector('crafted_item',1),/not crafted by Engineering/);
+  controls.fillFilter('202,0','crafted_item');
+  assert.equal(controls.selector('crafted_item',25),'202,0');
+  controls.setCraftedCatalogue(null);
   run('chronicles-manage');
   await tick();
   field('definition').value='1';

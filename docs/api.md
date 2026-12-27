@@ -31,6 +31,7 @@ Every running Journey Hub instance serves:
    - `GET /api/professions/recipes?skill=164&source=2` (Blacksmithing Vendor recipes in Chronicles)
    - `GET /api/professions/recipes?skill=165&quality=4` (Leatherworking recipes crafting Epic items)
    - `GET /api/professions/recipes?skill=164&q=murloc` (search by spell name, crafted item name, or spell ID)
+   - `GET /api/professions/crafted-items?skill=202&q=sheep` (deduplicated craftable output items, incl. Enchanting vellum scrolls)
    - `GET /api/chronicles/groups` (all achievement series & sequential chains on this realm, optional `?category=boss`)
    - `GET /api/chronicles/instances` (all selectable Classic/TBC/WotLK dungeons and raids on this realm)
    - `GET /api/chronicles/instances?expansion=0&type=dungeon` (Classic dungeons only)
@@ -42,6 +43,7 @@ Every running Journey Hub instance serves:
 curl -sS 'http://127.0.0.1:8765/api/openapi.json' | head -c 400
 curl -sS 'http://127.0.0.1:8765/api/professions/catalog'
 curl -sS 'http://127.0.0.1:8765/api/professions/recipes?skill=164&source=2'
+curl -sS 'http://127.0.0.1:8765/api/professions/crafted-items?skill=333&group=Enchanting%20Scrolls'
 curl -sS 'http://127.0.0.1:8765/api/chronicles/groups?category=boss'
 curl -sS 'http://127.0.0.1:8765/api/chronicles/instances?expansion=0&type=dungeon'
 curl -sS 'http://127.0.0.1:8765/api/chronicles/instance-bosses?map_id=36&difficulty=0'

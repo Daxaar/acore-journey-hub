@@ -1,7 +1,7 @@
 'use strict';
 function chroniclesCriteria($,isFullEdit){
   const pvpEvents=new Set(['pvp_kill','pvp_duel','pvp_match','pvp_milestone','pvp_objective']);
-  const filteredEvents=new Set(['fish_filtered','hunt_count','hunt_distinct','recipe_collection','instance_clear','meta',...pvpEvents]);
+  const filteredEvents=new Set(['fish_filtered','hunt_count','hunt_distinct','recipe_collection','crafted_item','instance_clear','meta',...pvpEvents]);
   const zoneKinds=new Set(['fish_filtered','hunt_count','hunt_distinct','pvp_kill','pvp_duel','pvp_objective']);
   const maxMetaChildren=64, maxMetaBytes=768;
   let metaDefinitions=[];
@@ -39,7 +39,7 @@ function chroniclesCriteria($,isFullEdit){
     const catFilter=$('meta-category-filter')?.value||'';
     const currentId=$('action')?.value==='edit'?Number($('definition')?.value||0):0;
     const categoryFor=d=>{
-      if(d.kind==='recipe_collection')return 'professions';
+      if(d.kind==='recipe_collection'||d.kind==='crafted_item')return 'professions';
       if(d.kind==='instance_clear'||d.kind==='boss')return 'boss';
       if(d.kind==='visit')return 'visit';
       if(d.kind.startsWith('hunt_'))return 'hunt';
@@ -100,8 +100,21 @@ function chroniclesCriteria($,isFullEdit){
     11:'Pickpocketing',12:'Skinning',13:'Scripted interaction'};
   const maxRecipeSpells=100, maxRecipeBytes=768;
   let recipeCatalogue=null;
+  let craftedCatalogue=null;
   let lastAutoSpellCount=0;
   function setRecipeCatalogue(map){recipeCatalogue=map&&Object.keys(map).length?map:null;}
+  function setCraftedCatalogue(map){
+    if(!map||!Object.keys(map).length){craftedCatalogue=null;return;}
+    craftedCatalogue=new Map();
+    for(const [skill,ids] of Object.entries(map)){
+      craftedCatalogue.set(Number(skill),new Set((ids||[]).map(Number)));
+    }
+  }
+  function isCraftedBySkill(skill,itemId){
+    if(!craftedCatalogue)return true;
+    const allowed=craftedCatalogue.get(Number(skill));
+    return Boolean(allowed&&allowed.has(Number(itemId)));
+  }
   function recipeSourceLabels(mask){
     const labels=[];
     for(let code=1;code<=13;code++)if(mask&(1<<(code-1)))labels.push(recipeSources[code]);
@@ -496,6 +509,7 @@ function chroniclesCriteria($,isFullEdit){
     $('pvp-milestone-filters').hidden=kind!=='pvp_milestone';
     $('pvp-objective-filters').hidden=kind!=='pvp_objective';
     $('recipe-filters').hidden=kind!=='recipe_collection';
+    if($('crafted-item-filters'))$('crafted-item-filters').hidden=kind!=='crafted_item';
     if($('instance-clear-filters'))$('instance-clear-filters').hidden=kind!=='instance_clear';
     if($('meta-filters'))$('meta-filters').hidden=kind!=='meta';
     $('custom-zone-label').hidden=!showZone||$('event-zone').value!=='custom';
@@ -586,6 +600,15 @@ function chroniclesCriteria($,isFullEdit){
       $('recipe-spells').value=tail;
       lastAutoSpellCount=tail?tail.split(',').filter(Boolean).length:0;
       updateRecipeHint(false);
+      return;
+    }
+    if(kind==='crafted_item'){
+      if(tail||nums.length!==2)throw Error('Unsupported crafted item filter.');
+      const [skill=202,itemId=0]=nums;
+      if(!recipeProfessions[skill])throw Error('Unsupported crafting profession.');
+      if(!Number.isInteger(itemId)||itemId<0||itemId>4294967295)throw Error('Invalid crafted item ID.');
+      if($('crafted-profession'))$('crafted-profession').value=String(skill);
+      if($('crafted-item-id'))$('crafted-item-id').value=itemId?String(itemId):'';
       return;
     }
     if(kind==='instance_clear'){
@@ -716,6 +739,21 @@ function chroniclesCriteria($,isFullEdit){
       validateRecipeCatalogue(skill,source,spells,goal);
       return encoded;
     }
+    if(kind==='crafted_item'){
+      const skill=Number($('crafted-profession')?.value);
+      if(!recipeProfessions[skill])throw Error('Choose a supported crafting profession.');
+      const raw=String($('crafted-item-id')?.value||'').trim();
+      let itemId=0;
+      if(raw){
+        if(!/^\d{1,10}$/.test(raw))throw Error('Enter a valid numeric crafted item ID (or leave blank for any item).');
+        itemId=Number(raw);
+        if(!Number.isInteger(itemId)||itemId<0||itemId>4294967295)
+          throw Error('Crafted item ID is out of range.');
+      }
+      if(itemId>0&&craftedCatalogue&&!isCraftedBySkill(skill,itemId))
+        throw Error('Item #'+itemId+' is not crafted by '+recipeProfessions[skill]+'.');
+      return skill+','+itemId;
+    }
     if(kind==='instance_clear'){
       const instVal=$('ic-instance')?.value||'';
       if(!instVal||!instVal.includes(':'))throw Error('Choose a dungeon or raid.');
@@ -803,8 +841,8 @@ function chroniclesCriteria($,isFullEdit){
     setZoneValue(0);
     for(const id of ['creature-min-level','creature-max-level','creature-levels-above','player-max-level','creature-entries','fish-item',
       'pvp-area','pvp-min-levels','pvp-window-sec','pvp-target-streak','pvp-min-hp','pvp-duel-maxdmg',
-      'pvp-match-hk','pvp-match-obj','pvp-match-bots','pvp-ms-hk','pvp-ms-wins','pvp-obj-item','pvp-obj-source','pvp-obj-entries','recipe-spells'])
-      $(id).value='';
+      'pvp-match-hk','pvp-match-obj','pvp-match-bots','pvp-ms-hk','pvp-ms-wins','pvp-obj-item','pvp-obj-source','pvp-obj-entries','recipe-spells','crafted-item-id'])
+      if($(id))$(id).value='';
     $('creature-type').value='0';
     $('pvp-kill-mode').value='0';
     $('pvp-duel-class').value='0';
@@ -814,6 +852,7 @@ function chroniclesCriteria($,isFullEdit){
     $('pvp-obj-type').value='1';
     $('recipe-profession').value='171';
     $('recipe-source').value='0';
+    if($('crafted-profession'))$('crafted-profession').value='202';
     lastAutoSpellCount=0;
     icFallbackTarget=null;
     selectedBossIds=new Set();
@@ -857,6 +896,7 @@ function chroniclesCriteria($,isFullEdit){
     return (hk?1:0)+(perBg?bgCount*wins:(bgCount?wins:0));
   }
   return {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint,
+    setCraftedCatalogue,isCraftedBySkill,
     setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,syncInstanceLevelControls,updateInstanceHint,
     setMetaDefinitions,renderMetaChildren,clearMetaSelection,matchMetaGoalToCount,updateMetaHint};
 }

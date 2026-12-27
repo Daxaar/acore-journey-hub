@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage achievements · Azeroth Chronicles</title><link rel="icon" href="/emblem.svg">
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=10"><link rel="stylesheet" href="/recipe-list.css?v=1">
-<script src="/appearance.js"></script><script src="/item-tooltip.js" defer></script><script src="/recipe-list.js?v=1" defer></script><script src="/chronicles-criteria.js?v=4" defer></script><script src="/chronicles-recipe-picker.js?v=1" defer></script><script src="/chronicles-manage.js?v=17" defer></script></head>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/mailbox.css"><link rel="stylesheet" href="/chronicles.css?v=11"><link rel="stylesheet" href="/recipe-list.css?v=1">
+<script src="/appearance.js"></script><script src="/item-tooltip.js" defer></script><script src="/recipe-list.js?v=1" defer></script><script src="/chronicles-criteria.js?v=5" defer></script><script src="/chronicles-recipe-picker.js?v=1" defer></script><script src="/chronicles-crafted-item-picker.js?v=1" defer></script><script src="/chronicles-manage.js?v=18" defer></script></head>
 <body><header class="topbar"><a class="brand" href="/" aria-label="AzerothCore Journey Hub home"><img src="/emblem.svg" alt="" width="44" height="44"><span><strong>AzerothCore Journey Hub</strong><small>YOUR PARTY’S ADVENTURE HUB</small></span></a>
 <div class="realm"><span class="dot gold"></span> AZEROTHCORE <span class="realm-version">WOTLK 3.3.5a</span></div>
 <nav class="page-nav" aria-label="Pages">
@@ -228,6 +228,17 @@
 <span class="recipe-spells-control"><input id="recipe-spells" inputmode="text" maxlength="740" placeholder="Optional, comma-separated (max 100)"><button id="recipe-picker-open" type="button" class="subtle-button">Select recipes…</button></span></label>
 <small id="recipe-hint" role="status"></small>
 </span>
+<span id="crafted-item-filters" hidden>
+<label>Crafting profession <select id="crafted-profession">
+<option value="171">Alchemy</option><option value="164">Blacksmithing</option>
+<option value="185">Cooking</option><option value="333">Enchanting</option>
+<option value="202">Engineering</option><option value="129">First Aid</option>
+<option value="773">Inscription</option><option value="755">Jewelcrafting</option>
+<option value="165">Leatherworking</option><option value="197">Tailoring</option></select></label>
+<label class="recipe-spells-field">Crafted item ID
+<span class="recipe-spells-control"><input id="crafted-item-id" type="number" min="0" max="4294967295" placeholder="Blank = any item under profession"><button id="crafted-item-picker-open" type="button" class="subtle-button">Select item…</button><button id="crafted-item-clear" type="button" class="subtle-button">Any item</button></span></label>
+<div id="crafted-item-preview" class="crafted-item-preview" role="status"></div>
+</span>
 <span id="instance-clear-filters" hidden>
 <label>Expansion filter <select id="ic-expansion">
 <option value="">All expansions</option><option value="0">Classic</option><option value="1">TBC</option><option value="2">WotLK</option></select></label>
@@ -306,7 +317,61 @@
 <button id="queue" class="gold-button" type="submit">Queue change</button>
 <button id="manage-refresh" class="gold-button" type="button">Refresh</button></form>
 
-<h2>Recent changes</h2><ol id="history"></ol></div></main>
+<h2>Recent changes</h2><ol id="history"></ol>
+<section id="authoring-inspiration" class="inspiration-section" aria-labelledby="inspiration-heading">
+<h2 id="inspiration-heading">Authoring inspiration</h2>
+<p class="inspiration-intro">Mix simple criteria with Series, Chains and Meta-Achievements to build flavourful profession and gameplay goals:</p>
+<div class="inspiration-grid">
+<article class="inspiration-card">
+<h3>Single-item goal</h3>
+<p><strong>&ldquo;It&rsquo;s like herding sheep&rdquo;</strong> — Criterion: <em>Crafted Items by Profession</em>, Engineering, item <code>4384</code> (Explosive Sheep), Goal <code>10</code>. Works with Enchanting Vellum scrolls too (direct gear enchants are excluded).</p>
+</article>
+<article class="inspiration-card">
+<h3>Profession-wide milestone</h3>
+<p><strong>&ldquo;Bubbling Cauldron&rdquo;</strong> — Leave Crafted item blank (<code>Any item</code>), choose Alchemy, Goal <code>250</code>. Counts every item produced per craft, including multi-yield recipes and specialization extra procs.</p>
+</article>
+<article class="inspiration-card">
+<h3>Chain progression</h3>
+<p>Create 3–4 milestones (e.g. craft <code>50</code>, <code>250</code>, <code>1,000</code> Blacksmithing items) and group them into a <em>Chain</em> series so Hub and <code>/chron</code> fold them into one tidy progressive ladder.</p>
+</article>
+<article class="inspiration-card">
+<h3>Meta combination</h3>
+<p>Combine several single-item crafting achievements (e.g. Explosive Sheep + Target Dummy + Goblin Jumper Cables) or mix crafting with <em>Crafting Recipe Collection</em> inside a <em>Meta-Achievement</em> (All or Any K of N).</p>
+</article>
+</div>
+</section>
+</div></main>
+<div id="crafted-item-picker-modal" class="recipe-picker-backdrop" hidden>
+<div class="recipe-picker-dialog crafted-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="crafted-item-picker-title">
+<header class="recipe-picker-header">
+<div><h2 id="crafted-item-picker-title">Select crafted item</h2><p id="crafted-item-picker-subtitle" class="recipe-picker-subtitle"></p></div>
+<button id="crafted-item-picker-close" type="button" class="recipe-picker-close" aria-label="Close crafted item selector">Close</button>
+</header>
+<div class="recipe-picker-toolbar">
+<input id="crafted-item-picker-search" type="search" maxlength="100" placeholder="Search crafted item, recipe or item ID…" aria-label="Search crafted items">
+<select id="crafted-item-picker-group" aria-label="Item category"><option value="">All categories</option></select>
+<select id="crafted-item-picker-quality" aria-label="Crafted item quality">
+<option value="">All qualities</option>
+<option value="0">Poor</option><option value="1">Common</option><option value="2">Uncommon</option>
+<option value="3">Rare</option><option value="4">Epic</option><option value="5">Legendary</option>
+<option value="6">Artifact</option><option value="7">Heirloom</option>
+</select>
+</div>
+<div class="crafted-picker-body">
+<section class="recipe-picker-pane" aria-label="Craftable items">
+<div class="recipe-picker-pane-head"><strong id="crafted-item-picker-count">Loading crafted items…</strong></div>
+<div id="crafted-item-picker-list" class="recipe-picker-list"></div>
+</section>
+</div>
+<footer class="recipe-picker-footer">
+<span id="crafted-item-picker-status" class="recipe-picker-status" role="status"></span>
+<div class="recipe-picker-footer-actions">
+<button id="crafted-item-picker-cancel" type="button" class="subtle-button">Cancel</button>
+<button id="crafted-item-picker-apply" type="button" class="gold-button" disabled>Select item</button>
+</div>
+</footer>
+</div>
+</div>
 <div id="recipe-picker-modal" class="recipe-picker-backdrop" hidden>
 <div class="recipe-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="recipe-picker-title">
 <header class="recipe-picker-header">

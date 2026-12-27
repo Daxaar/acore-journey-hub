@@ -17,6 +17,7 @@
     pvp_milestone:['PvP milestone (HKs + BG wins)',[]],
     pvp_objective:['World PvP objectives, loot & raids',[]],
     recipe_collection:['Crafting Recipe Collection',[]],
+    crafted_item:['Crafted Items by Profession',[]],
     instance_clear:['Dungeon or raid clear challenge',[]],
     meta:['Meta-Achievement (earn listed achievements)',[[3,'Dungeons & Raids'],[1,'Fishing'],[2,'Exploration'],[4,'Combat & Hunting'],[5,'PvP'],[6,'Progression'],[7,'Commerce'],[8,'Professions']]],
     character_state:['Saved character progress',[[1,'Level'],[2,'Gold held'],[3,'Played days'],[4,'Distinct quests'],[5,'Lowest base Fishing, Cooking and First Aid skill'],[6,'Lifetime honorable kills']]]
@@ -33,11 +34,92 @@
   let token='', definitions=[], groups=[], canPublish=false;
   const correctionTypes = new Set([...Object.keys(types).filter(k=>k!=='pvp_milestone'),'fish_filtered']);
   const {filteredEvents,fillFilter,filterFields,selector,resetEventFilters,syncMilestoneGoal,setKillClassMask,setRecipeCatalogue,updateRecipeHint,
+    setCraftedCatalogue,isCraftedBySkill,
     setInstanceCatalogue,populateInstanceSelect,populateInstanceDifficulties,setInstanceClassMask,selectFinalBossOnly,clearBossSelection,syncInstanceLevelControls,updateInstanceHint,
     setMetaDefinitions,renderMetaChildren,clearMetaSelection,matchMetaGoalToCount,updateMetaHint} =
     chroniclesCriteria($,isFullEdit);
   const recipePicker=typeof window!=='undefined'&&window.chroniclesRecipePicker?
     window.chroniclesRecipePicker($,{request,onApply:()=>updateRecipeHint(true)}):{clearCache(){},close(){}};
+  let craftedPreviewSeq=0;
+  let craftedPreviewTimer=null;
+  const craftedItemPicker=typeof window!=='undefined'&&window.chroniclesCraftedItemPicker?
+    window.chroniclesCraftedItemPicker($,{request,onSelect:item=>refreshCraftedPreview(item)}):{clearCache(){},close(){},getCachedItem(){return null;}};
+  function renderCraftedPreviewState(kind,text,item){
+    const box=$('crafted-item-preview');
+    if(!box)return;
+    box.replaceChildren();
+    box.className='crafted-item-preview'+(kind==='error'?' is-error':kind==='ok'?' is-ok':'');
+    if(item&&item.icon){
+      const img=document.createElement('img');
+      img.src='/icons/'+encodeURIComponent(item.icon)+'.jpg';
+      img.alt='';
+      img.width=20;
+      img.height=20;
+      img.className='crafted-picker-icon';
+      box.append(img);
+    }
+    if(item&&item.name){
+      const strong=document.createElement('strong');
+      strong.textContent=item.name;
+      if(item.quality!=null)strong.className='q-'+item.quality;
+      box.append(strong,document.createTextNode(' '));
+    }
+    const span=document.createElement('span');
+    span.textContent=text;
+    box.append(span);
+  }
+  async function refreshCraftedPreview(knownItem=null){
+    const box=$('crafted-item-preview');
+    if(!box)return;
+    const seq=++craftedPreviewSeq;
+    const skill=Number($('crafted-profession')?.value)||202;
+    const profSelect=$('crafted-profession');
+    const profName=profSelect?.options?.[profSelect.selectedIndex]?.text||('Skill #'+skill);
+    const raw=String($('crafted-item-id')?.value||'').trim();
+    if(!raw||raw==='0'){
+      const extra=skill===333?' Enchanting vellum scrolls count; direct gear enchants do not.':'';
+      renderCraftedPreviewState('info','Counts any item crafted under '+profName+' (multi-yield & specialization procs count per item produced).'+extra);
+      return;
+    }
+    if(!/^\d{1,10}$/.test(raw)||Number(raw)>4294967295){
+      renderCraftedPreviewState('error','Enter a valid numeric item ID (or leave blank for any item).');
+      return;
+    }
+    const itemId=Number(raw);
+    const allowed=isCraftedBySkill(skill,itemId);
+    const cached=knownItem&&Number(knownItem.item_id||knownItem.id)===itemId?knownItem:craftedItemPicker.getCachedItem(skill,itemId);
+    if(cached&&allowed){
+      const min=Number(cached.min_yield)||1,max=Number(cached.max_yield)||min;
+      const y=min===max?('×'+min):('×'+min+'–'+max);
+      renderCraftedPreviewState('ok','(#'+itemId+' · '+y+'/cast'+(cached.is_vellum?' · Vellum scroll':'')+')',cached);
+      return;
+    }
+    renderCraftedPreviewState(allowed?'info':'error',allowed?('Looking up item #'+itemId+'…'):('Item #'+itemId+' is not crafted by '+profName+' — looking up item…'));
+    try{
+      const resp=await request('/api/item-tooltip?id='+encodeURIComponent(itemId));
+      if(seq!==craftedPreviewSeq)return;
+      const item=resp&&resp.item?resp.item:null;
+      if(!allowed){
+        const label=item&&item.name?(item.name+' (#'+itemId+')'):('Item #'+itemId);
+        renderCraftedPreviewState('error',label+' is not crafted by '+profName+' and will be rejected. Pick an item produced by '+profName+'.',item);
+      }else if(item){
+        renderCraftedPreviewState('ok','(#'+itemId+' · '+profName+')',item);
+      }else{
+        renderCraftedPreviewState('error','Item #'+itemId+' was not found on this realm.');
+      }
+    }catch(_){
+      if(seq!==craftedPreviewSeq)return;
+      if(!allowed){
+        renderCraftedPreviewState('error','Item #'+itemId+' is not crafted by '+profName+' and will be rejected.');
+      }else{
+        renderCraftedPreviewState('error','Item #'+itemId+' was not found on this realm.');
+      }
+    }
+  }
+  function scheduleCraftedPreview(){
+    if(craftedPreviewTimer)clearTimeout(craftedPreviewTimer);
+    craftedPreviewTimer=setTimeout(()=>refreshCraftedPreview(),180);
+  }
   $('event-zone').onchange=()=>fields();
   function chosen(){return definitions.find(item=>String(item.id)===$('definition').value);}
   function isLegacyRow(row){
@@ -277,6 +359,7 @@
     const filterKind=editOrCreate?selectedKind:action==='duplicate'&&row?.event_filter?row.kind:'';
     $('target-label').hidden=legacySelected||createWindow||(filteredEvents.has(filterKind)&&selectedKind!=='meta')||!(types[selectedKind]?.[1]?.length);
     filterFields(filterKind);
+    if(filterKind==='crafted_item')refreshCraftedPreview();
     $('time-window').hidden=!(createWindow||copyWindow);
     updateProgressNote(row);
   }
@@ -349,7 +432,7 @@
     if(achievement.retired)return achievement.archived?'archived':'withheld';
     if(achievement.kind.startsWith('hunt_'))return 'hunt';
     if(achievement.kind.startsWith('pvp_'))return 'pvp';
-    if(achievement.kind==='recipe_collection')return 'professions';
+    if(achievement.kind==='recipe_collection'||achievement.kind==='crafted_item')return 'professions';
     if(achievement.kind==='instance_clear')return 'boss';
     if(achievement.kind==='meta')return metaCategories[achievement.target]||'boss';
     if(achievement.kind==='visit'||achievement.kind==='boss')return achievement.kind;
@@ -670,6 +753,7 @@
       definitions=data.definitions;
       groups=data.groups||[];
       setRecipeCatalogue(data.recipeCatalogue);
+      setCraftedCatalogue(data.craftedCatalogue);
       setInstanceCatalogue(data.instanceCatalogue);
       setMetaDefinitions(definitions);
       showPublication(data);
@@ -805,7 +889,7 @@
   $('action').onchange=()=>fill($('action').value==='edit');
   $('definition').onchange=()=>fill($('action').value==='edit');
   $('correction-goal').oninput=correction;
-  $('manage-refresh').onclick=()=>{recipePicker.clearCache();load();};
+  $('manage-refresh').onclick=()=>{recipePicker.clearCache();craftedItemPicker.clearCache();load();};
   for(const id of ['pvp-ms-hk','pvp-ms-wins','pvp-ms-mask','pvp-ms-perbg'])$(id).addEventListener('input',syncMilestoneGoal);
   $('pvp-ms-perbg').addEventListener('change',syncMilestoneGoal);
   $('pvp-class-any').onclick=()=>{setKillClassMask(0);$('pvp-flag-distinct-class').checked=false;};
@@ -814,6 +898,12 @@
   $('recipe-profession').addEventListener('change',()=>updateRecipeHint(false));
   $('recipe-source').addEventListener('change',()=>updateRecipeHint(false));
   $('recipe-spells').addEventListener('input',()=>updateRecipeHint(true));
+  if($('crafted-profession'))$('crafted-profession').addEventListener('change',()=>refreshCraftedPreview());
+  if($('crafted-item-id'))$('crafted-item-id').addEventListener('input',scheduleCraftedPreview);
+  if($('crafted-item-clear'))$('crafted-item-clear').addEventListener('click',()=>{
+    if($('crafted-item-id'))$('crafted-item-id').value='';
+    refreshCraftedPreview();
+  });
   $('goal').addEventListener('input',()=>updateRecipeHint(false));
   if($('ic-expansion'))$('ic-expansion').addEventListener('change',()=>populateInstanceSelect());
   if($('ic-type'))$('ic-type').addEventListener('change',()=>populateInstanceSelect());

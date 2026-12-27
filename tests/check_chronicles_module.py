@@ -20,6 +20,7 @@ driver = """
 #include <optional>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <cassert>
 using namespace Chronicles;
 struct Fixture {
@@ -95,6 +96,18 @@ assert(!bool(readMetaFilter("2,9", 1, 0, &metaKinds)));       // nested meta rej
 assert(!bool(readMetaFilter("2,99", 1, 0, &metaKinds)));      // missing child
 assert(!bool(readMetaFilter("2,3", 1, 2, &metaKinds)));       // self-reference
 assert(!bool(readMetaFilter("2;3", 1, 0, &metaKinds)));       // semicolon disallowed
+std::unordered_set<Key> craftedValid{craftedItemKey(202, 4384), craftedItemKey(333, 38912)};
+auto cSingle = readCraftedItemFilter("202,4384", 10, &craftedValid);
+assert(cSingle && cSingle->skill == 202 && cSingle->item == 4384);
+auto cScroll = readCraftedItemFilter("333,38912", 5, &craftedValid);
+assert(cScroll && cScroll->skill == 333 && cScroll->item == 38912);
+auto cAny = readCraftedItemFilter("202,0", 50, &craftedValid);
+assert(cAny && cAny->skill == 202 && cAny->item == 0);
+assert(!bool(readCraftedItemFilter("202,6948", 1, &craftedValid)));  // not crafted by Engineering
+assert(!bool(readCraftedItemFilter("333,4384", 1, &craftedValid)));  // wrong profession for item
+assert(!bool(readCraftedItemFilter("186,0", 1, &craftedValid)));     // gathering rejected
+assert(!bool(readCraftedItemFilter("202,4384;1", 1, &craftedValid))); // semicolon disallowed
+assert(!bool(readCraftedItemFilter("202,4384", 0, &craftedValid)));  // goal=0 rejected
 """
 with tempfile.TemporaryDirectory() as tmp:
     exe = Path(tmp)/'selectors'

@@ -70,8 +70,9 @@ if __name__=='__main__':
         if str(a[2]) not in skill_recipes:
             record=dict(spell);record['icon']=icons.get(spell['icon_id']);record['abilities']=[]
             record['outputs']=[{'id':entry,'minimum':max(1,spell['base'][i]+1),'maximum':max(1,spell['base'][i]+max(1,spell['die'][i]))} for i,entry in enumerate(spell['items']) if entry and spell['effects'][i] in (24,59,157)]
+            record['scroll_outputs']=[{'id':entry,'minimum':1,'maximum':1} for i,entry in enumerate(spell['items']) if entry and a[1]==333 and spell['effects'][i]==53]
             skill_recipes[str(a[2])]=record
-            item_ids.update(i for i,n in spell['reagents']);item_ids.update(spell['tools']);item_ids.update(o['id'] for o in record['outputs'])
+            item_ids.update(i for i,n in spell['reagents']);item_ids.update(spell['tools']);item_ids.update(o['id'] for o in record['outputs']);item_ids.update(o['id'] for o in record['scroll_outputs'])
         skill_recipes[str(a[2])]['abilities'].append({'race':a[3],'class':a[4],'exclude_race':a[5],'exclude_class':a[6],'required':a[7],'acquire':a[9],'superseded':a[8],'gray':a[10],'yellow':a[11]})
     items={};icon_meta=json.loads((ROOT/'assets'/'item-metadata.json').read_text()).get('icons',{})
     for start in range(0,len(item_ids),500):

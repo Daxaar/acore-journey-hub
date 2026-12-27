@@ -5,7 +5,9 @@ from pathlib import Path
 import threading
 import time
 from armory import read_inventory_sql, ITEM_TOOLTIP_FIELDS
-from chronicles_management import RECIPE_SOURCES, RECIPE_SOURCE_NAMES, recipe_source_codes, recipe_source_label_list
+from chronicles_management import (
+    RECIPE_PROFESSIONS, RECIPE_SOURCES, RECIPE_SOURCE_NAMES, recipe_source_codes, recipe_source_label_list,
+)
 from mysql_access import name_filter,DatabaseError
 from item_tooltips import load_metadata
 from spell_tooltips import enrich_item,spell_text
@@ -303,12 +305,173 @@ def catalogue_recipes(metadata,skill_id,tooltip_data=None,recipe_catalogue=None,
     return recipes
 
 
+def _recipe_crafted_outputs(record, skill_id):
+    """Return list of (item_id, min_yield, max_yield, is_vellum) produced by one recipe."""
+    found = []
+    for out in record.get('outputs', []):
+        entry = int(out.get('id') or 0)
+        if entry > 0:
+            found.append((entry, max(1, int(out.get('minimum') or 1)), max(1, int(out.get('maximum') or 1)), False))
+    scrolls = record.get('scroll_outputs')
+    if scrolls is not None:
+        for out in scrolls:
+            entry = int(out.get('id') or 0)
+            if entry > 0:
+                found.append((entry, 1, 1, True))
+    elif skill_id == 333:
+        effects = record.get('effects') or ()
+        items = record.get('items') or ()
+        for eff, entry in zip(effects, items):
+            if eff == 53 and entry and int(entry) > 0:
+                found.append((int(entry), 1, 1, True))
+    return found
+
+
+def crafted_item_ids_by_skill(metadata):
+    """Map each supported crafting profession skill ID to its set of craftable output item IDs."""
+    result = {}
+    if not isinstance(metadata, dict):
+        return result
+    all_recipes = metadata.get('recipes') or {}
+    for skill_id in RECIPE_PROFESSIONS:
+        ids = set()
+        for record in all_recipes.get(str(skill_id), {}).values():
+            for entry, _, _, _ in _recipe_crafted_outputs(record, skill_id):
+                ids.add(entry)
+        result[skill_id] = frozenset(ids)
+    return result
+
+
+def crafted_items_catalogue(metadata, skill_id, tooltip_data=None, query=None, group=None, quality=None):
+    """Build character-independent, deduplicated crafted items for a crafting profession."""
+    tooltip_data = tooltip_data or {}
+    if type(skill_id) is not int or skill_id not in RECIPE_PROFESSIONS:
+        raise ValueError('Choose a supported crafting profession (gathering professions are excluded).')
+    if quality is not None and (type(quality) is not int or not 0 <= quality <= 7):
+        raise ValueError('Choose a valid item quality (0-7).')
+    if query is not None:
+        if not isinstance(query, str) or len(query) > 100:
+            raise ValueError('Search text must be at most 100 characters.')
+        query = query.strip()
+    if group is not None:
+        if not isinstance(group, str) or len(group) > 80:
+            raise ValueError('Category name must be at most 80 characters.')
+        group = group.strip()
+
+    items_meta = metadata.get('items', {})
+    raw_recipes = metadata.get('recipes', {}).get(str(skill_id), {})
+    details = {}
+
+    def item_info(entry):
+        if entry not in details:
+            base = dict(items_meta.get(str(entry), {'id': entry, 'name': f'Item #{entry}', 'icon': None}))
+            details[entry] = enrich_item(base, tooltip_data)
+        return details[entry]
+
+    by_item = {}
+    for record in raw_recipes.values():
+        outputs = _recipe_crafted_outputs(record, skill_id)
+        if not outputs:
+            continue
+        abilities = record.get('abilities') or [{'required': 0}]
+        required = min(int(a.get('required', 0)) for a in abilities)
+        recipe_id = int(record['id'])
+        recipe_name = record.get('name') or f'Spell #{recipe_id}'
+        for entry, min_y, max_y, is_vellum in outputs:
+            info = item_info(entry)
+            existing = by_item.get(entry)
+            recipe_ref = {
+                'spell_id': recipe_id,
+                'name': recipe_name,
+                'required_skill': required,
+                'minimum': min_y,
+                'maximum': max_y,
+                'is_vellum': is_vellum,
+            }
+            if existing is None:
+                grp = 'Enchanting Scrolls' if is_vellum else recipe_group([info])
+                by_item[entry] = {
+                    **info,
+                    'id': entry,
+                    'item_id': entry,
+                    'group': grp,
+                    'required_skill': required,
+                    'min_yield': min_y,
+                    'max_yield': max_y,
+                    'is_vellum': is_vellum,
+                    'recipes': [recipe_ref],
+                }
+            else:
+                existing['min_yield'] = min(existing['min_yield'], min_y)
+                existing['max_yield'] = max(existing['max_yield'], max_y)
+                existing['required_skill'] = min(existing['required_skill'], required)
+                existing['is_vellum'] = existing['is_vellum'] or is_vellum
+                if not any(r['spell_id'] == recipe_id for r in existing['recipes']):
+                    existing['recipes'].append(recipe_ref)
+
+    crafted = list(by_item.values())
+    for item in crafted:
+        item['recipes'].sort(key=lambda r: (r['required_skill'], r['name'].casefold(), r['spell_id']))
+    if group:
+        target = group.casefold()
+        crafted = [c for c in crafted if c['group'].casefold() == target]
+    if quality is not None:
+        crafted = [c for c in crafted if c.get('quality') == quality]
+    if query:
+        terms = query.lower().split()
+        crafted = [c for c in crafted if all(
+            t in ' '.join((
+                str(c.get('name') or ''),
+                str(c['item_id']),
+                *(r['name'] for r in c['recipes']),
+                *(str(r['spell_id']) for r in c['recipes']),
+            )).lower()
+            for t in terms
+        )]
+    crafted.sort(key=lambda c: (c['group'] != 'Other', c['group'], c['required_skill'], str(c.get('name') or '').casefold(), c['item_id']))
+    return crafted
+
+
 class SkillsProvider:
     def __init__(self,root=ROOT,reader=read_inventory_sql):
         self.reader=reader;self.lock=threading.Lock();self.cached={};self.chronicles_cache=None;self.tooltip_metadata=load_metadata(root)
         try:self.metadata=json.loads((root/'assets'/'profession-metadata.json').read_text())
         except (OSError,ValueError):self.metadata={}
         if not isinstance(self.metadata,dict) or not all(isinstance(self.metadata.get(k),dict) for k in ('skills','recipes','items')):self.metadata={}
+        self._crafted_ids=crafted_item_ids_by_skill(self.metadata) if self.metadata else {}
+
+    def crafted_item_map(self):
+        return self._crafted_ids
+
+    def crafted_items(self,skill_id,query=None,group=None,quality=None):
+        if not self.metadata:
+            raise DatabaseError('Skill catalogue is unavailable. Prepare the local profession assets first.')
+        if type(skill_id) is not int or skill_id not in RECIPE_PROFESSIONS:
+            raise ValueError('Choose a supported crafting profession (gathering professions are excluded).')
+        skill=self.metadata.get('skills',{}).get(str(skill_id)) or {
+            'id':skill_id,'name':RECIPE_PROFESSIONS[skill_id],'category':11 if skill_id not in SECONDARY else 9,'icon':None
+        }
+        items=crafted_items_catalogue(
+            self.metadata,skill_id,tooltip_data=self.tooltip_metadata,
+            query=query,group=group,quality=quality,
+        )
+        return {
+            'skill':{
+                'id':skill['id'],
+                'name':skill['name'],
+                'category':skill['category'],
+                'icon':skill.get('icon'),
+                'gathering':False,
+            },
+            'filters':{
+                'skill':skill_id,
+                'q':query.strip() if isinstance(query,str) and query.strip() else None,
+                'group':group.strip() if isinstance(group,str) and group.strip() else None,
+                'quality':quality,
+            },
+            'total_count':len(items),
+            'items':items,
+        }
 
     def _supported_skill(self,skill_id):
         if not self.metadata:

@@ -25,6 +25,7 @@ TYPES = {
     'pvp_milestone': (0,),
     'pvp_objective': (0,),
     'recipe_collection': (0,),
+    'crafted_item': (0,),
     'instance_clear': (0,),
     'meta': (1, 2, 3, 4, 5, 6, 7, 8),
     'character_state': (1, 2, 3, 4, 5, 6),
@@ -124,7 +125,7 @@ def display_text(payload, key, limit):
 
 
 PVP_EVENTS = {'pvp_kill', 'pvp_duel', 'pvp_match', 'pvp_milestone', 'pvp_objective'}
-FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct', 'recipe_collection', 'instance_clear', 'meta'} | PVP_EVENTS
+FILTERED_EVENTS = {'fish_filtered', 'hunt_count', 'hunt_distinct', 'recipe_collection', 'crafted_item', 'instance_clear', 'meta'} | PVP_EVENTS
 
 
 def recipe_source_codes(mask):
@@ -224,6 +225,30 @@ def recipe_selector(payload, goal, recipe_catalogue=None):
                     f'recipes for {RECIPE_SOURCE_NAMES[source_code]} on this realm.'
                 )
     return canonical
+
+
+def crafted_item_selector(payload, goal, crafted_catalogue=None):
+    selector = payload.get('event_filter')
+    if not isinstance(selector, str) or not selector:
+        raise ValueError('Choose a crafting profession and optional crafted item ID.')
+    if len(selector.encode('utf-8')) > MAX_RECIPE_SELECTOR_BYTES:
+        raise ValueError(f'Crafted item filter exceeds the {MAX_RECIPE_SELECTOR_BYTES}-byte server limit.')
+    if ';' in selector or not re.fullmatch(r'[0-9]{1,10},[0-9]{1,10}', selector):
+        raise ValueError('Choose a valid crafting profession and item ID (0 for any item).')
+    skill_id, item_id = map(int, selector.split(','))
+    if skill_id not in RECIPE_PROFESSIONS:
+        raise ValueError('Choose a supported crafting profession (gathering professions are excluded).')
+    if item_id > 4_294_967_295:
+        raise ValueError('Crafted item ID is out of range.')
+    if item_id > 0 and crafted_catalogue is not None:
+        if not crafted_catalogue:
+            raise ValueError('Crafted item catalogue is unavailable. Prepare the local profession assets first.')
+        allowed = crafted_catalogue.get(skill_id)
+        if allowed is None:
+            allowed = crafted_catalogue.get(str(skill_id))
+        if not allowed or item_id not in allowed:
+            raise ValueError(f'Item #{item_id} is not crafted by {RECIPE_PROFESSIONS[skill_id]}.')
+    return f'{skill_id},{item_id}'
 
 
 def pvp_selector(payload, kind, goal):
@@ -539,11 +564,13 @@ def group_request(payload, definitions_by_id=None, groups_by_id=None):
 
 
 def event_selector(payload, kind, goal, recipe_catalogue=None, instance_catalogue=None,
-                   definitions_by_id=None, self_id=None):
+                   definitions_by_id=None, self_id=None, crafted_catalogue=None):
     if kind in PVP_EVENTS:
         return pvp_selector(payload, kind, goal)
     if kind == 'recipe_collection':
         return recipe_selector(payload, goal, recipe_catalogue=recipe_catalogue)
+    if kind == 'crafted_item':
+        return crafted_item_selector(payload, goal, crafted_catalogue=crafted_catalogue)
     if kind == 'instance_clear':
         return instance_clear_selector(payload, goal, instance_catalogue=instance_catalogue)
     if kind == 'meta':
@@ -593,7 +620,7 @@ PROGRESS_EXISTS_SQL = (
 
 
 def validate_rule(payload, allow_legacy=False, recipe_catalogue=None, instance_catalogue=None,
-                  definitions_by_id=None, self_id=None):
+                  definitions_by_id=None, self_id=None, crafted_catalogue=None):
     kind = payload.get('kind')
     if allow_legacy and kind in ('visit', 'boss'):
         if payload.get('event_filter'):
@@ -627,12 +654,13 @@ def validate_rule(payload, allow_legacy=False, recipe_catalogue=None, instance_c
             instance_catalogue=instance_catalogue,
             definitions_by_id=definitions_by_id,
             self_id=self_id,
+            crafted_catalogue=crafted_catalogue,
         )
     return rule
 
 
 def validated(payload, recipe_catalogue=None, instance_catalogue=None,
-              definitions_by_id=None, groups_by_id=None):
+              definitions_by_id=None, groups_by_id=None, crafted_catalogue=None):
     action = payload.get('action')
     if action == 'reorder':
         return reorder_request(payload)
@@ -661,7 +689,8 @@ def validated(payload, recipe_catalogue=None, instance_catalogue=None,
         item['expected_revision'] = bounded(payload, 'expected_revision', 1, 65534)
         item.update(validate_rule(payload, allow_legacy=True, recipe_catalogue=recipe_catalogue,
                                   instance_catalogue=instance_catalogue,
-                                  definitions_by_id=definitions_by_id, self_id=item['definition_id']))
+                                  definitions_by_id=definitions_by_id, self_id=item['definition_id'],
+                                  crafted_catalogue=crafted_catalogue))
     if action == 'duplicate':
         item.update(goal=bounded(payload, 'goal', 1, 1_000_000),
                     points=bounded(payload, 'points', 0, 250),
@@ -674,7 +703,8 @@ def validated(payload, recipe_catalogue=None, instance_catalogue=None,
     if action == 'create':
         item.update(validate_rule(payload, allow_legacy=False, recipe_catalogue=recipe_catalogue,
                                   instance_catalogue=instance_catalogue,
-                                  definitions_by_id=definitions_by_id))
+                                  definitions_by_id=definitions_by_id,
+                                  crafted_catalogue=crafted_catalogue))
     return item
 
 
@@ -989,10 +1019,11 @@ def sql_value(value):
 
 
 def submit(payload, run=subprocess.run, recipe_catalogue=None, instance_catalogue=None,
-           definitions_by_id=None, groups_by_id=None, reader=read_inventory_sql):
+           definitions_by_id=None, groups_by_id=None, reader=read_inventory_sql, crafted_catalogue=None):
     batch = isinstance(payload, list)
     raw_items = payload if batch else [payload]
     needs_recipes = any(isinstance(item, dict) and item.get('kind') == 'recipe_collection' for item in raw_items)
+    needs_crafted = any(isinstance(item, dict) and item.get('kind') == 'crafted_item' for item in raw_items)
     needs_instances = any(isinstance(item, dict) and item.get('kind') == 'instance_clear' for item in raw_items)
     needs_meta_or_groups = any(
         isinstance(item, dict) and (
@@ -1004,6 +1035,9 @@ def submit(payload, run=subprocess.run, recipe_catalogue=None, instance_catalogu
     )
     if needs_recipes and recipe_catalogue is None:
         recipe_catalogue = read_recipe_catalogue(reader)
+    if needs_crafted and crafted_catalogue is None:
+        from professions import SkillsProvider
+        crafted_catalogue = SkillsProvider().crafted_item_map()
     if needs_instances and instance_catalogue is None:
         instance_catalogue = read_instance_catalogue(reader)
     if needs_meta_or_groups and (definitions_by_id is None or groups_by_id is None):
@@ -1016,6 +1050,7 @@ def submit(payload, run=subprocess.run, recipe_catalogue=None, instance_catalogu
     items = [validated(
                 item,
                 recipe_catalogue=recipe_catalogue if item.get('kind') == 'recipe_collection' else None,
+                crafted_catalogue=crafted_catalogue if item.get('kind') == 'crafted_item' else None,
                 instance_catalogue=instance_catalogue if item.get('kind') == 'instance_clear' else None,
                 definitions_by_id=definitions_by_id,
                 groups_by_id=groups_by_id,
