@@ -186,7 +186,66 @@ class ChronicleReadTelemetryTests(unittest.TestCase):
         board = chronicles.board_rows(rows, 2)
         self.assertEqual((board['points'], board['completed']), (15, 1))
         self.assertEqual(board['cards'][0]['type'], 'professions')
+        self.assertEqual(board['cards'][0]['profession_id'], 202)
+        self.assertEqual(board['cards'][0]['profession_name'], 'Engineering')
+        self.assertEqual(board['professions'], [{'id': 202, 'name': 'Engineering'}])
         self.assertEqual(board['cards'][0]['criteria'], [])
+
+    def test_profession_subcategories_single_vs_multi_profession(self):
+        import chronicles
+        rows = [
+            dict(kind='character', guid=1, name='Wix', realm=2, zone=33, level=60, totalKills=0, running=True),
+            dict(kind='card', id=35, rule_kind='character_state', event_filter='', group_id=0,
+                 type='professions', title='Occupational Diversification',
+                 text='Reach base skill 100 in Fishing, Cooking and First Aid.', icon='INV_Misc_Book_09',
+                 goal=100, target=5, minutes=0, points=15, amount=100,
+                 player='2026-12-20 09:00:00', assisted=None, credited=15, available=1, retired=False),
+            dict(kind='card', id=220, rule_kind='crafted_item', event_filter='202,4384', group_id=0,
+                 type='professions', title="It's like herding sheep", text='Craft 10 Explosive Sheep.',
+                 icon='Spell_Nature_Polymorph', goal=10, target=0, minutes=0, points=15, amount=10,
+                 player='2026-12-27 12:00:00', assisted=None, credited=15, available=1, retired=False),
+            dict(kind='card', id=221, rule_kind='recipe_collection', event_filter='202,0', group_id=0,
+                 type='professions', title='Tinker Library', text='Learn 20 Engineering recipes.',
+                 icon='INV_Scroll_03', goal=20, target=0, minutes=0, points=15, amount=5,
+                 player=None, assisted=None, credited=0, available=1, retired=False),
+            dict(kind='card', id=222, rule_kind='recipe_collection', event_filter='171,2', group_id=0,
+                 type='professions', title='Alchemist Apprentice', text='Learn 5 Alchemy vendor recipes.',
+                 icon='INV_Potion_01', goal=5, target=0, minutes=0, points=10, amount=5,
+                 player='2026-12-22 10:00:00', assisted=None, credited=10, available=1, retired=False),
+            dict(kind='card', id=223, rule_kind='meta', event_filter='220,221', group_id=0,
+                 type='professions', title='Master Engineer', text='Earn both Engineering achievements.',
+                 icon='INV_Misc_Gear_01', goal=2, target=8, minutes=0, points=30, amount=1,
+                 player=None, assisted=None, credited=0, available=1, retired=False),
+            dict(kind='card', id=224, rule_kind='meta', event_filter='220,222', group_id=0,
+                 type='professions', title='Renaissance Crafter', text='Earn Engineering and Alchemy achievements.',
+                 icon='INV_Misc_Book_09', goal=2, target=8, minutes=0, points=35, amount=2,
+                 player='2026-12-27 13:00:00', assisted=None, credited=35, available=1, retired=False),
+            dict(kind='card', id=225, rule_kind='meta', event_filter='220,35', group_id=0,
+                 type='professions', title='Jack of Trades', text='Combine Engineering with diversification.',
+                 icon='INV_Misc_Book_09', goal=2, target=8, minutes=0, points=25, amount=2,
+                 player=None, assisted=None, credited=0, available=1, retired=False),
+            dict(kind='card', id=226, rule_kind='crafted_item', event_filter='164,0', group_id=0,
+                 type='professions', title='Retired Smith', text='Old smithing achievement.',
+                 icon='INV_Misc_Book_09', goal=1, target=0, minutes=0, points=5, amount=1,
+                 player='2026-12-21 10:00:00', assisted=None, credited=5, available=0, retired=True),
+        ]
+        board = chronicles.board_rows(rows, 2)
+        by_id = {c['id']: c for c in board['cards']}
+        self.assertEqual((by_id[35]['profession_id'], by_id[35]['profession_name']), (0, ''))
+        self.assertEqual((by_id[220]['profession_id'], by_id[220]['profession_name']), (202, 'Engineering'))
+        self.assertEqual((by_id[221]['profession_id'], by_id[221]['profession_name']), (202, 'Engineering'))
+        self.assertEqual((by_id[222]['profession_id'], by_id[222]['profession_name']), (171, 'Alchemy'))
+        # Single-profession meta belongs to Engineering
+        self.assertEqual((by_id[223]['profession_id'], by_id[223]['profession_name']), (202, 'Engineering'))
+        # Multi-profession metas sit at top-level Professions (0)
+        self.assertEqual((by_id[224]['profession_id'], by_id[224]['profession_name']), (0, ''))
+        self.assertEqual((by_id[225]['profession_id'], by_id[225]['profession_name']), (0, ''))
+        # Retired achievements stay out of active profession sub-categories
+        self.assertEqual((by_id[226]['profession_id'], by_id[226]['profession_name']), (0, ''))
+        self.assertEqual(board['professions'], [
+            {'id': 171, 'name': 'Alchemy'},
+            {'id': 202, 'name': 'Engineering'},
+        ])
 
 
 

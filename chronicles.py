@@ -169,6 +169,49 @@ BG_NAMES = (
     'Warsong Gulch Wins', 'Arathi Basin Wins', 'Alterac Valley Wins',
     'Eye of the Storm Wins', 'Strand of the Ancients Wins', 'Isle of Conquest Wins',
 )
+CRAFTING_PROFESSIONS = {
+    171: 'Alchemy',
+    164: 'Blacksmithing',
+    185: 'Cooking',
+    333: 'Enchanting',
+    202: 'Engineering',
+    129: 'First Aid',
+    773: 'Inscription',
+    755: 'Jewelcrafting',
+    165: 'Leatherworking',
+    197: 'Tailoring',
+}
+
+
+def direct_profession_id(row):
+    rkind = row.get('rule_kind') or ''
+    if rkind not in ('recipe_collection', 'crafted_item'):
+        return 0
+    ef = row.get('event_filter') or ''
+    first = ef.split(';', 1)[0].split(',', 1)[0]
+    if first.isdigit():
+        skill_id = int(first)
+        if skill_id in CRAFTING_PROFESSIONS:
+            return skill_id
+    return 0
+
+
+def resolve_profession_id(row, direct_by_id):
+    if row.get('retired') or row.get('type') != 'professions':
+        return 0
+    rkind = row.get('rule_kind') or ''
+    if rkind in ('recipe_collection', 'crafted_item'):
+        return direct_profession_id(row)
+    if rkind == 'meta':
+        ef = row.get('event_filter') or ''
+        child_ids = [int(x) for x in ef.split(',') if x.isdigit()]
+        if not child_ids:
+            return 0
+        skills = {direct_by_id.get(cid, 0) for cid in child_ids}
+        if len(skills) == 1:
+            only = next(iter(skills))
+            return only if only in CRAFTING_PROFESSIONS else 0
+    return 0
 
 
 def pvp_criteria(row, discoveries, bg_wins, hk_total, targets):
@@ -325,15 +368,23 @@ def board_rows(rows, realm):
             def_titles[int(r['id'])] = {'title': str(r.get('title') or ''), 'earned': bool(r.get('earned'))}
     for blist in instance_bosses.values():
         blist.sort(key=lambda b: (int(b.get('order_index', 0)), int(b['encounter_id'])))
+    direct_by_id = {}
     for r in rows:
-        if r.get('kind') == 'card' and int(r['id']) not in def_titles:
-            def_titles[int(r['id'])] = {'title': str(r.get('title') or ''), 'earned': bool(r.get('player'))}
+        if r.get('kind') == 'card':
+            rid = int(r['id'])
+            if rid not in def_titles:
+                def_titles[rid] = {'title': str(r.get('title') or ''), 'earned': bool(r.get('player'))}
+            if not r.get('retired'):
+                direct_by_id[rid] = direct_profession_id(r)
     cards, history = [], []
     for row in rows:
         if row['kind'] != 'card':
             continue
         if actor['running'] and not row['available'] and not (row['player'] or row['assisted']):
             continue
+        prof_id = resolve_profession_id(row, direct_by_id)
+        row['profession_id'] = prof_id
+        row['profession_name'] = CRAFTING_PROFESSIONS.get(prof_id, '')
         row['locations'] = [p for p in rows if p['kind']=='location' and p['id']==row['id']]
         if row['locations']:
             row['criteria'] = [dict(label=z['label'], amount=1 if z['visited'] else 0, goal=1, done=bool(z['visited']))
@@ -351,8 +402,15 @@ def board_rows(rows, realm):
                 history.append(dict(title=row['title'], tier=tier.title(), when=row[tier],
                                     points=row['credited'] if tier=='player' else 0))
         cards.append(row)
+    present_prof_ids = {c['profession_id'] for c in cards if c.get('profession_id')}
+    professions = [
+        {'id': pid, 'name': name}
+        for pid, name in sorted(CRAFTING_PROFESSIONS.items(), key=lambda kv: kv[1])
+        if pid in present_prof_ids
+    ]
     coverage = [row for row in rows if row['kind']=='coverage']
-    return dict(coverage=coverage,character=actor, cards=cards, groups=groups, points=sum(c['credited'] for c in cards),
+    return dict(coverage=coverage,character=actor, cards=cards, groups=groups, professions=professions,
+                points=sum(c['credited'] for c in cards),
                 completed=sum(bool(c['player']) for c in cards),
                 history=sorted(history, key=lambda h:(h['when'] != 'unknown', str(h['when'])), reverse=True))
 

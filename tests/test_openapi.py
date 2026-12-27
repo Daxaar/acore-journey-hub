@@ -157,8 +157,11 @@ class OpenApiAndHttpTests(unittest.TestCase):
         self.assertEqual(spec['servers'][0]['url'], 'http://127.0.0.1:8765')
         for route in ('/api/openapi.json', '/api/server-identity', '/api/capabilities',
                       '/api/professions/catalog', '/api/professions/recipes', '/api/professions/crafted-items',
+                      '/api/chronicles', '/api/chronicles/groups',
                       '/api/chronicles/instances', '/api/chronicles/instance-bosses'):
             self.assertIn(route, spec['paths'])
+        chron_params = {p['name'] for p in spec['paths']['/api/chronicles']['get']['parameters']}
+        self.assertEqual(chron_params, {'name'})
         params = {p['name'] for p in spec['paths']['/api/professions/recipes']['get']['parameters']}
         self.assertEqual(params, {'skill', 'source', 'q', 'group', 'slot', 'quality'})
         crafted_params = {p['name'] for p in spec['paths']['/api/professions/crafted-items']['get']['parameters']}
@@ -169,9 +172,14 @@ class OpenApiAndHttpTests(unittest.TestCase):
         self.assertEqual(boss_params, {'map_id', 'difficulty', 'wing_id'})
         for schema in ('ErrorResponse', 'ProfessionsCatalogResponse', 'RecipeCatalogueResponse', 'RecipeSummary',
                        'CraftedItemRecipeRef', 'CraftedItemSummary', 'CraftedItemsResponse',
+                       'ChroniclesBoardResponse', 'ChroniclesCard', 'ChroniclesCriterion', 'ChroniclesProfessionSummary',
                        'InstanceCatalogueResponse', 'InstanceSummary', 'InstanceBossesResponse', 'InstanceBossSummary',
                        'QuestEntry', 'QuestPath', 'QuestLink', 'QuestCatalogueResponse', 'QuestChainsResponse'):
             self.assertIn(schema, spec['components']['schemas'])
+        card_props = spec['components']['schemas']['ChroniclesCard']['properties']
+        self.assertIn('profession_id', card_props)
+        self.assertIn('profession_name', card_props)
+        self.assertIn('professions', spec['components']['schemas']['ChroniclesBoardResponse']['properties'])
 
         # Verify Quest discovery OpenAPI parameter descriptions, examples, and response schemas
         expected_quest_params = {

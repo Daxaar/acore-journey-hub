@@ -294,6 +294,63 @@ def build_spec(server_url=None, version=None):
                     },
                 },
             },
+            '/api/chronicles': {
+                'get': {
+                    'tags': ['Chronicles'],
+                    'operationId': 'getChroniclesBoard',
+                    'summary': 'Get a character Chronicles board',
+                    'description': (
+                        'Returns a character\'s Chronicles achievements, derived single-profession '
+                        'sub-categories (`profession_id` / `profession_name`, with `0` for achievements '
+                        'that span multiple professions), achievement series/chains, award history, and '
+                        'realm coverage status.'
+                    ),
+                    'parameters': [
+                        {
+                            'name': 'name',
+                            'in': 'query',
+                            'required': True,
+                            'description': 'Character name on this realm (2-12 ASCII letters).',
+                            'schema': {'type': 'string', 'pattern': '^[A-Za-z]{2,12}$'},
+                            'example': 'Amber',
+                        },
+                    ],
+                    'responses': {
+                        '200': {
+                            'description': 'Character Chronicles board snapshot',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ChroniclesBoardResponse'},
+                                },
+                            },
+                        },
+                        '400': {
+                            'description': 'Missing or invalid character name',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                        '404': {
+                            'description': 'Character or realm installation not found',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                        '503': {
+                            'description': 'Chronicles unavailable on this realm',
+                            'content': {
+                                'application/json': {
+                                    'schema': {'$ref': '#/components/schemas/ErrorResponse'},
+                                },
+                            },
+                        },
+                    },
+                },
+            },
             '/api/chronicles/groups': {
                 'get': {
                     'tags': ['Chronicles'],
@@ -761,6 +818,78 @@ def build_spec(server_url=None, version=None):
                             'type': 'array',
                             'items': {'$ref': '#/components/schemas/InstanceBossSummary'},
                         },
+                    },
+                },
+                'ChroniclesProfessionSummary': {
+                    'type': 'object',
+                    'required': ['id', 'name'],
+                    'properties': {
+                        'id': {'type': 'integer', 'description': 'WotLK crafting SkillLine ID (e.g. 202 for Engineering).'},
+                        'name': {'type': 'string'},
+                    },
+                },
+                'ChroniclesCriterion': {
+                    'type': 'object',
+                    'required': ['label', 'amount', 'goal', 'done'],
+                    'properties': {
+                        'id': {'type': 'integer', 'description': 'Child achievement ID for meta criteria.'},
+                        'label': {'type': 'string'},
+                        'amount': {'type': 'integer'},
+                        'goal': {'type': 'integer'},
+                        'done': {'type': 'boolean'},
+                    },
+                },
+                'ChroniclesCard': {
+                    'type': 'object',
+                    'required': ['id', 'type', 'title', 'goal', 'points', 'amount', 'profession_id', 'profession_name', 'criteria'],
+                    'properties': {
+                        'id': {'type': 'integer'},
+                        'rule_kind': {'type': 'string'},
+                        'group_id': {'type': 'integer'},
+                        'type': {'type': 'string'},
+                        'profession_id': {'type': 'integer', 'description': 'Derived crafting profession SkillLine ID, or 0 for non-profession / multi-profession achievements.'},
+                        'profession_name': {'type': 'string', 'description': 'Derived crafting profession display name, or empty string when profession_id is 0.'},
+                        'title': {'type': 'string'},
+                        'text': {'type': 'string'},
+                        'icon': {'type': 'string'},
+                        'goal': {'type': 'integer'},
+                        'target': {'type': 'integer'},
+                        'minutes': {'type': 'integer'},
+                        'points': {'type': 'integer'},
+                        'amount': {'type': 'integer'},
+                        'player': {'type': 'string', 'nullable': True},
+                        'assisted': {'type': 'string', 'nullable': True},
+                        'credited': {'type': 'integer'},
+                        'available': {'type': 'integer'},
+                        'retired': {'type': 'boolean'},
+                        'criteria': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/ChroniclesCriterion'},
+                        },
+                    },
+                },
+                'ChroniclesBoardResponse': {
+                    'type': 'object',
+                    'required': ['character', 'cards', 'groups', 'professions', 'points', 'completed', 'history', 'coverage'],
+                    'properties': {
+                        'character': {'type': 'object'},
+                        'cards': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/ChroniclesCard'},
+                        },
+                        'groups': {
+                            'type': 'array',
+                            'items': {'$ref': '#/components/schemas/ChroniclesGroupSummary'},
+                        },
+                        'professions': {
+                            'type': 'array',
+                            'description': 'Alphabetical list of crafting professions that have at least one active achievement on this board.',
+                            'items': {'$ref': '#/components/schemas/ChroniclesProfessionSummary'},
+                        },
+                        'points': {'type': 'integer'},
+                        'completed': {'type': 'integer'},
+                        'history': {'type': 'array', 'items': {'type': 'object'}},
+                        'coverage': {'type': 'array', 'items': {'type': 'object'}},
                     },
                 },
                 'ChroniclesGroupSummary': {

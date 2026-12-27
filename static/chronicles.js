@@ -3,7 +3,7 @@
   const el=id=>document.getElementById(id);
   const categories={fish:'Fishing',visit:'Exploration',boss:'Dungeons & Raids',hunt:'Combat & Hunting',pvp:'PvP',quest:'Progression',economy:'Commerce',professions:'Professions',archived:'Archived'};
   const expanded=new Set();
-  let groups=[], fallback=[], selected='', category='', board=null;
+  let groups=[], fallback=[], selected='', category='', professionId=0, professionsExpanded=false, board=null;
   let rosterVersion=0,boardVersion=0,busy=0,signature='';
   function node(parent,tag,text,cls){
     const n=document.createElement(tag);
@@ -61,6 +61,7 @@
     }
     const tags=[];
     tags.push(categories[a.type]||'Other');
+    if(a.type==='professions'&&a.profession_name)tags.push(a.profession_name);
     if(chainMeta)tags.push(chainMeta.group.title);
     if(a.minutes)tags.push('~'+a.minutes+' min');
     if(a.player)tags.push(a.player==='unknown'?'Earned (date unknown)':'Earned '+String(a.player).slice(0,10));
@@ -115,8 +116,9 @@
           link.addEventListener('click',ev=>{
             ev.preventDefault();
             let target=document.getElementById('card-'+c.id);
-            if(!target&&category){
+            if(!target&&(category||professionId)){
               category='';
+              professionId=0;
               renderList();
               target=document.getElementById('card-'+c.id);
             }
@@ -141,20 +143,93 @@
     const groupOf=a=>a.retired?'archived':a.type;
     const keys=Object.keys(categories).filter(key=>board.cards.some(a=>groupOf(a)===key));
     const cards=keys.flatMap(key=>board.cards.filter(a=>groupOf(a)===key));
-    if(category&&!keys.includes(category))category='';
+    if(category&&!keys.includes(category)){category='';professionId=0;}
+    const profCards=cards.filter(a=>groupOf(a)==='professions');
+    const profMap=new Map();
+    for(const p of board.professions||[]){
+      if(profCards.some(a=>Number(a.profession_id)===Number(p.id)))profMap.set(Number(p.id),p.name);
+    }
+    for(const a of profCards){
+      const pid=Number(a.profession_id)||0;
+      if(pid&&a.profession_name&&!profMap.has(pid))profMap.set(pid,a.profession_name);
+    }
+    const profSubs=[...profMap.entries()].sort((a,b)=>a[1].localeCompare(b[1])).map(([id,name])=>({id,name}));
+    if(!profSubs.length){professionsExpanded=false;professionId=0;}
+    else if(professionId&&!profMap.has(professionId))professionId=0;
     const nav=el('categories');nav.replaceChildren();
     for(const key of ['',...keys]){
       const rows=key?cards.filter(a=>groupOf(a)===key):cards;
+      if(key==='professions'&&profSubs.length){
+        const wrap=node(nav,'div',null,'nav-group');
+        const parentRow=node(wrap,'div',null,'nav-parent-row');
+        const toggle=node(parentRow,'button',professionsExpanded?'▾':'▸','nav-toggle');
+        toggle.type='button';
+        toggle.setAttribute('aria-expanded',String(professionsExpanded));
+        toggle.setAttribute('aria-label',professionsExpanded?'Collapse Professions':'Expand Professions');
+        toggle.onclick=()=>{
+          professionsExpanded=!professionsExpanded;
+          if(!professionsExpanded&&category==='professions'&&professionId)professionId=0;
+          renderList();
+        };
+        const b=node(parentRow,'button',categories[key],'nav-parent-button');
+        b.type='button';
+        b.setAttribute('aria-pressed',String(category==='professions'&&!professionId));
+        node(b,'small',rows.filter(a=>a.player).length+'/'+rows.length);
+        b.onclick=()=>{
+          if(category==='professions'&&!professionId&&professionsExpanded){
+            professionsExpanded=false;
+          }else{
+            category='professions';
+            professionId=0;
+            professionsExpanded=true;
+          }
+          renderList();
+          nav.querySelector('[aria-pressed="true"]')?.focus();
+        };
+        if(professionsExpanded){
+          const subWrap=node(wrap,'div',null,'nav-subcategories');
+          for(const p of profSubs){
+            const subRows=profCards.filter(a=>Number(a.profession_id)===p.id);
+            const sb=node(subWrap,'button',p.name,'nav-sub-button');
+            sb.type='button';
+            sb.setAttribute('aria-pressed',String(category==='professions'&&professionId===p.id));
+            node(sb,'small',subRows.filter(a=>a.player).length+'/'+subRows.length);
+            sb.onclick=()=>{
+              category='professions';
+              professionId=p.id;
+              professionsExpanded=true;
+              renderList();
+              nav.querySelector('[aria-pressed="true"]')?.focus();
+            };
+          }
+        }
+        continue;
+      }
       const b=node(nav,'button',key?(categories[key]||'Other'):'All');
       b.type='button';
-      b.setAttribute('aria-pressed',String(key===category));
+      b.setAttribute('aria-pressed',String(key===category&&!professionId));
       node(b,'small',rows.filter(a=>a.player).length+'/'+rows.length);
-      b.onclick=()=>{category=key;renderList();nav.querySelector('[aria-pressed="true"]')?.focus();};
+      b.onclick=()=>{category=key;professionId=0;renderList();nav.querySelector('[aria-pressed="true"]')?.focus();};
     }
-    el('list-title').textContent=category?(categories[category]||'Other'):'Adventure Board';
+    const activeProfName=professionId?profMap.get(professionId):'';
+    el('list-title').textContent=category==='professions'&&activeProfName
+      ? 'Professions · '+activeProfName
+      : (category?(categories[category]||'Other'):'Adventure Board');
     const list=el('cards');list.replaceChildren();
-    const visible=cards.filter(a=>!category||groupOf(a)===category);
+    const visible=cards.filter(a=>{
+      if(!category)return true;
+      if(groupOf(a)!==category)return false;
+      if(category==='professions'&&profSubs.length){
+        const pid=Number(a.profession_id)||0;
+        return professionId?pid===professionId:pid===0;
+      }
+      return true;
+    });
     const allGroups=(board.groups||[]).filter(g=>!category||g.category===category);
+    if(!visible.length&&category==='professions'&&!professionId&&profSubs.length){
+      node(list,'p','No multi-profession achievements yet. Choose a profession on the left to view its achievements.');
+      return;
+    }
     if(!allGroups.length||category==='archived'){
       for(const a of [...visible].sort((a,b)=>Number(!!b.player)-Number(!!a.player)))renderRow(list,a);
     }else{
@@ -213,7 +288,7 @@
   async function load(name,background=false){
     const version=background?boardVersion:++boardVersion;
     if(!background){
-      if(name!==selected){expanded.clear();category='';}
+      if(name!==selected){expanded.clear();category='';professionId=0;professionsExpanded=false;}
       selected=name;signature='';board=null;el('content').hidden=true;
       el('notice').textContent=name?'Reading the latest records…':'Choose a character to see their adventures.';
     }

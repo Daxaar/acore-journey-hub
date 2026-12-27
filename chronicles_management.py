@@ -5,7 +5,7 @@ import re
 import subprocess
 
 from armory import read_inventory_sql
-from chronicles import PREFIX, realm_id
+from chronicles import CRAFTING_PROFESSIONS, PREFIX, realm_id
 from deployment_config import container
 from mysql_access import DatabaseError
 
@@ -54,18 +54,7 @@ INSTANCE_CLASS_MASK_ALL = 1535
 MAX_INSTANCE_BOSS_IDS = 64
 MAX_INSTANCE_SELECTOR_BYTES = 768
 
-RECIPE_PROFESSIONS = {
-    171: 'Alchemy',
-    164: 'Blacksmithing',
-    185: 'Cooking',
-    333: 'Enchanting',
-    202: 'Engineering',
-    129: 'First Aid',
-    773: 'Inscription',
-    755: 'Jewelcrafting',
-    165: 'Leatherworking',
-    197: 'Tailoring',
-}
+RECIPE_PROFESSIONS = CRAFTING_PROFESSIONS
 RECIPE_SOURCES = (
     (0, 'Any source'),
     (1, 'Trainer'),
